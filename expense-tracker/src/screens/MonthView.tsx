@@ -89,7 +89,7 @@ export default function MonthView() {
                   <ProgressBar pct={s.pct} level={isCar && carBal >= 0 ? (s.level === 'over' ? 'warn' : s.level) : s.level} />
                 </div>
                 <div className={`mt-1 text-xs ${levelText[isCar && carBal >= 0 && s.level === 'over' ? 'warn' : s.level]}`}>
-                  {s.level === 'over' ? `${rs(s.spent - s.budget)} over${isCar && carBal >= 0 ? ', covered by the car fund' : ''}` : `${rs(s.remaining)} left`}
+                  {s.level === 'none' ? 'No budget set' : s.level === 'over' ? `${rs(s.spent - s.budget)} over${isCar && carBal >= 0 ? ', covered by the car fund' : ''}` : `${rs(s.remaining)} left`}
                   {isCar && (
                     <button className="ml-2 font-medium text-teal-700 dark:text-teal-400" onClick={() => navigate('car')}>
                       · car fund {rs(carBal)}

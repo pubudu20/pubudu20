@@ -24,9 +24,9 @@ export function categoryMap(categories: Category[]): Map<string, Category> {
 
 export type BudgetLevel = 'ok' | 'warn' | 'over' | 'none';
 
-/** amber from 80% of budget, red once spending goes over it. */
+/** amber from 80% of budget, red once spending goes over it. A budget of 0 means "no budget set". */
 export function budgetLevel(spent: number, budget: number): BudgetLevel {
-  if (budget <= 0) return spent > 0 ? 'over' : 'none';
+  if (budget <= 0) return 'none';
   const ratio = spent / budget;
   if (ratio > 1) return 'over';
   if (ratio >= 0.8) return 'warn';
@@ -52,7 +52,7 @@ export function budgetStatus(categories: Category[], expenses: Expense[], month:
       spent,
       budget,
       remaining: budget - spent,
-      pct: budget > 0 ? spent / budget : spent > 0 ? Infinity : 0,
+      pct: budget > 0 ? spent / budget : 0,
       level: budgetLevel(spent, budget),
     };
   });

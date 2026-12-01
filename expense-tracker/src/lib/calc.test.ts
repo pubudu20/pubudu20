@@ -39,8 +39,8 @@ describe('budgetLevel', () => {
   it('turns amber at exactly 80%', () => expect(budgetLevel(8000, 10000)).toBe('warn'));
   it('stays amber at exactly 100%', () => expect(budgetLevel(10000, 10000)).toBe('warn'));
   it('turns red once over', () => expect(budgetLevel(10001, 10000)).toBe('over'));
-  it('treats any spend on a zero budget as over', () => {
-    expect(budgetLevel(1, 0)).toBe('over');
+  it('treats a zero budget as "no budget set", never over', () => {
+    expect(budgetLevel(5000, 0)).toBe('none');
     expect(budgetLevel(0, 0)).toBe('none');
   });
 });

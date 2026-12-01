@@ -31,15 +31,19 @@ describe('csv', () => {
   it('imports the spreadsheet format', () => {
     const text = `Date,Item,Category,Amount (Rs),Paid by
 01/10/2026,Rent,Rent,"70,000",Pubudu
-05/10/2026,PickMe,Rides,Rs 640,hiruni
+05/10/2026,PickMe,PickMe,Rs 640,hiruni
 06/10/2026,Mystery,Pets,1200,
+07/10/2026,Dialog,Utilities,4990,Pubudu
+08/10/2026,Toll,Highway,200,Pubudu
 bad date,X,Rent,1,Pubudu`;
     const r = importCsv(text, DEFAULT_CATEGORIES, names, 'misc');
-    expect(r.rows).toHaveLength(3);
+    expect(r.rows).toHaveLength(5);
     expect(r.rows[0]).toMatchObject({ date: '2026-10-01', item: 'Rent', categoryId: 'rent', amount: 70000, paidBy: 'p1' });
     expect(r.rows[1]).toMatchObject({ categoryId: 'rides', amount: 640, paidBy: 'p2' });
     expect(r.rows[2]).toMatchObject({ categoryId: 'misc', paidBy: 'p1' });
-    expect(r.unknownCategories).toEqual(['Pets']);
+    expect(r.rows[3]).toMatchObject({ categoryId: 'utilities' }); // unambiguous short name
+    expect(r.rows[4]).toMatchObject({ categoryId: 'misc' }); // "Highway" is ambiguous (tolls / bus) → not guessed
+    expect(r.unknownCategories).toEqual(['Pets', 'Highway']);
     expect(r.errors).toHaveLength(1);
   });
 

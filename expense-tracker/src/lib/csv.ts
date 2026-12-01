@@ -80,6 +80,8 @@ export interface ImportRow {
 
 export interface ImportResult {
   rows: ImportRow[];
+  /** The category name as written in the file, for each row (parallel to `rows`). */
+  sourceCategories: string[];
   errors: string[];
   /** Category names in the file that didn't match — those rows went to `fallbackCategoryId`. */
   unknownCategories: string[];
@@ -103,7 +105,7 @@ export function importCsv(
   const all = parseCsv(text);
   const errors: string[] = [];
   const unknown = new Set<string>();
-  if (!all.length) return { rows: [], errors: ['The file is empty.'], unknownCategories: [] };
+  if (!all.length) return { rows: [], sourceCategories: [], errors: ['The file is empty.'], unknownCategories: [] };
 
   const header = all[0].map((h) => h.trim().toLowerCase());
   const col = (...names: string[]) => header.findIndex((h) => names.some((n) => h === n || h.startsWith(n)));
@@ -128,6 +130,7 @@ export function importCsv(
   ]);
 
   const rows: ImportRow[] = [];
+  const sourceCategories: string[] = [];
   (hasHeader ? all.slice(1) : all).forEach((r, i) => {
     const line = i + (hasHeader ? 2 : 1);
     const get = (j: number) => (j >= 0 ? (r[j] ?? '').trim() : '');
@@ -138,12 +141,10 @@ export function importCsv(
 
     const catName = get(ix.category);
     let categoryId = catByName.get(catName.toLowerCase());
-    if (!categoryId) {
-      // tolerate partial names like "Utilities" or "Rides"
-      const loose = categories.find(
-        (c) => catName && (c.name.toLowerCase().startsWith(catName.toLowerCase()) || catName.toLowerCase().startsWith(c.name.toLowerCase().split(/[ ,&]/)[0])),
-      );
-      categoryId = loose?.id;
+    if (!categoryId && catName.length >= 4) {
+      // tolerate a shortened name like "Utilities" for "Utilities & internet" (only when it's unambiguous)
+      const loose = categories.filter((c) => c.name.toLowerCase().startsWith(catName.toLowerCase()));
+      if (loose.length === 1) categoryId = loose[0].id;
     }
     if (!categoryId) {
       if (catName) unknown.add(catName);
@@ -153,6 +154,7 @@ export function importCsv(
     const noteParts = [get(ix.note), !catByName.has(catName.toLowerCase()) && unknown.has(catName) ? `(was "${catName}")` : '']
       .filter(Boolean)
       .join(' ');
+    sourceCategories.push(catName);
     rows.push({
       date,
       item: get(ix.item) || catName || 'Expense',
@@ -164,7 +166,7 @@ export function importCsv(
       fromWeddingFund: truthy(get(ix.wedding)) || undefined,
     });
   });
-  return { rows, errors, unknownCategories: [...unknown] };
+  return { rows, sourceCategories, errors, unknownCategories: [...unknown] };
 }
 
 /** Key used to skip rows that are already in the database when re-importing. */
