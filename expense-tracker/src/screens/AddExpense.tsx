@@ -96,8 +96,6 @@ export default function AddExpense({ editId }: { editId?: string }) {
     navigate('month');
   };
 
-  const shared = categories.filter((c) => c.kind === 'shared');
-  const personal = categories.filter((c) => c.kind === 'personal');
   const chip = (id: string, name: string) => (
     <button
       key={id}
@@ -191,10 +189,8 @@ export default function AddExpense({ editId }: { editId?: string }) {
 
       {/* Categories */}
       <div className="mt-3">
-        <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide muted">Shared · {settings.splitP1}/{100 - settings.splitP1}</div>
-        <div className="flex flex-wrap gap-2">{shared.map((c) => chip(c.id, c.name))}</div>
-        <div className="mb-1.5 mt-3 text-xs font-semibold uppercase tracking-wide muted">Personal</div>
-        <div className="flex flex-wrap gap-2">{personal.map((c) => chip(c.id, c.name))}</div>
+        <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide muted">Category · split {settings.splitP1}/{100 - settings.splitP1}</div>
+        <div className="flex flex-wrap gap-2">{categories.map((c) => chip(c.id, c.name))}</div>
       </div>
 
       {/* Date */}

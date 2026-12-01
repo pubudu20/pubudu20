@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '../context';
-import { settleUp } from '../lib/calc';
-import { fmtDate, monthLabel, rs, todayIso } from '../lib/format';
-import { addSettlement, deleteSettlement } from '../data/repo';
+import { inMonth, isBudgeted, settleUp, sum } from '../lib/calc';
+import { currentMonth, daysInMonth, fmtDate, monthLabel, rs, todayIso } from '../lib/format';
+import { addExpense, addSettlement, deleteSettlement } from '../data/repo';
 import type { PayerId } from '../data/types';
 import { MonthPicker, Page } from '../components/ui';
 import { IconTrash } from '../components/Icons';
@@ -14,6 +14,21 @@ export default function SettleUp() {
     [categories, expenses, settlements, month, settings.splitP1],
   );
   const [custom, setCustom] = useState('');
+  const [lump, setLump] = useState({ groceries: '', food: '' });
+  const p2Entries = expenses.filter(inMonth(month)).filter(isBudgeted).filter((e) => e.paidBy === 'p2');
+
+  /** Hiruni sends one total for groceries (and one for food deliveries) at the end of the month. */
+  const addLump = async () => {
+    const now = currentMonth();
+    const date = month === now ? todayIso() : month < now ? `${month}-${daysInMonth(month)}` : `${month}-01`;
+    const parts = [
+      { amount: Number(lump.groceries), categoryId: 'groceries', item: `Groceries – ${payer('p2')}'s ${monthLabel(month, true)} total` },
+      { amount: Number(lump.food), categoryId: 'food', item: `Food deliveries – ${payer('p2')}'s ${monthLabel(month, true)} total` },
+    ].filter((x) => x.amount > 0);
+    for (const x of parts) await addExpense({ ...x, date, paidBy: 'p2' });
+    setLump({ groceries: '', food: '' });
+    toast(`Added ${rs(sum(parts.map((x) => x.amount)))} paid by ${payer('p2')}`);
+  };
 
   const owed = Math.abs(r.p2OwesP1);
   const debtor: PayerId = r.p2OwesP1 > 0 ? 'p2' : 'p1';
@@ -70,10 +85,35 @@ export default function SettleUp() {
         )}
       </div>
 
+      <div className="card space-y-3">
+        <div>
+          <h2 className="font-semibold">{payer('p2')}'s spending · {monthLabel(month)}</h2>
+          <p className="text-sm muted">
+            {p2Entries.length
+              ? `${rs(sum(p2Entries.map((e) => e.amount)))} logged in ${p2Entries.length} entr${p2Entries.length === 1 ? 'y' : 'ies'}.`
+              : 'Nothing logged yet.'}{' '}
+            When {payer('p2')} sends the month's totals, add them here.
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block">
+            <span className="label">Groceries</span>
+            <input className="input tnum" inputMode="numeric" placeholder="Rs" value={lump.groceries} onChange={(e) => setLump({ ...lump, groceries: e.target.value.replace(/[^\d]/g, '') })} />
+          </label>
+          <label className="block">
+            <span className="label">Food deliveries</span>
+            <input className="input tnum" inputMode="numeric" placeholder="Rs" value={lump.food} onChange={(e) => setLump({ ...lump, food: e.target.value.replace(/[^\d]/g, '') })} />
+          </label>
+        </div>
+        <button className="btn-ghost w-full" disabled={!Number(lump.groceries) && !Number(lump.food)} onClick={addLump}>
+          Add {payer('p2')}'s total{Number(lump.groceries) + Number(lump.food) ? ` · ${rs(Number(lump.groceries) + Number(lump.food))}` : ''}
+        </button>
+      </div>
+
       <div className="card">
         <h2 className="mb-1 font-semibold">How it's worked out</h2>
         <p className="mb-2 text-sm muted">
-          Shared costs split {settings.splitP1}:{100 - settings.splitP1}. Personal costs and wedding-fund purchases aren't included.
+          All spending is split {settings.splitP1}:{100 - settings.splitP1}. Wedding-fund purchases aren't included.
         </p>
         <table className="w-full text-sm">
           <thead>

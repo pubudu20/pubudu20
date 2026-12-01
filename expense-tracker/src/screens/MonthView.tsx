@@ -3,12 +3,11 @@ import { useApp } from '../context';
 import { budgetStatus, carFundBalance, inMonth, monthSummary } from '../lib/calc';
 import { fmtDate, monthLabel, rs, todayIso } from '../lib/format';
 import { generateInsights } from '../lib/insights';
-import { clearSampleData } from '../data/repo';
 import { Empty, MonthPicker, Page, ProgressBar, Stat, levelText } from '../components/ui';
 
 export default function MonthView() {
   const app = useApp();
-  const { categories, expenses, settings, month, payer, catName, navigate, hasSample, toast } = app;
+  const { categories, expenses, settings, month, payer, catName, navigate } = app;
   const [showAll, setShowAll] = useState(false);
 
   const status = useMemo(() => budgetStatus(categories, expenses, month), [categories, expenses, month]);
@@ -24,31 +23,12 @@ export default function MonthView() {
   );
 
   const shown = showAll ? entries : entries.slice(0, 15);
-  const sections = [
-    { title: 'Shared', rows: status.filter((s) => s.category.kind === 'shared') },
-    { title: 'Personal', rows: status.filter((s) => s.category.kind === 'personal') },
-  ];
+  const sections = [{ title: `Categories · split ${settings.splitP1}/${100 - settings.splitP1}`, rows: status }];
   const overall = summary.budgetTotal ? summary.spentTotal / summary.budgetTotal : 0;
 
   return (
     <Page title="This month">
       <MonthPicker />
-
-      {hasSample && (
-        <div className="card flex items-center justify-between gap-3 bg-amber-50! ring-amber-200! dark:bg-amber-950/40! dark:ring-amber-900!">
-          <span className="text-sm">Sample data is loaded for the last 3 months — use ‹ to look back.</span>
-          <button
-            className="btn-ghost min-h-10! shrink-0 text-sm"
-            onClick={async () => {
-              if (!confirm('Remove all sample entries? Your own entries stay.')) return;
-              const n = await clearSampleData();
-              toast(`Removed ${n} sample entries`);
-            }}
-          >
-            Clear sample
-          </button>
-        </div>
-      )}
 
       <div className="card">
         <div className="flex items-baseline justify-between">
@@ -65,8 +45,8 @@ export default function MonthView() {
       </div>
 
       <div className="grid grid-cols-2 gap-3">
-        <Stat label={`${payer('p1')}'s share`} value={rs(summary.myShare.p1)} sub={`${settings.splitP1}% shared + personal`} />
-        <Stat label={`${payer('p2')}'s share`} value={rs(summary.myShare.p2)} sub={`${100 - settings.splitP1}% shared + personal`} />
+        <Stat label={`${payer('p1')}'s share`} value={rs(summary.myShare.p1)} sub={`${settings.splitP1}% of spending`} />
+        <Stat label={`${payer('p2')}'s share`} value={rs(summary.myShare.p2)} sub={`${100 - settings.splitP1}% of spending`} />
         <Stat
           label={`${payer('p1')} saves`}
           value={rs(summary.plannedSavings.p1)}
@@ -81,7 +61,7 @@ export default function MonthView() {
         />
       </div>
       <p className="-mt-2 text-xs muted">
-        Savings = income − your share of spending. For {payer('p1')}, car repairs are replaced by the fixed {rs(settings.carFund.monthly)} car-fund set-aside.
+        Savings = income − your share of spending, counting car repairs as the steady {rs(settings.carFund.monthly)}/month car-fund set-aside instead of the actual bills.
       </p>
 
       {topInsight && (

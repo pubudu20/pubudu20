@@ -1,9 +1,8 @@
 import { db } from './db';
 import { DEFAULT_CATEGORIES, defaultSettings } from './defaults';
-import { buildSampleData, SAMPLE_WEDDING_OPENING } from './seed';
 import type { Category, Expense, FundEntry, Settings, Settlement } from './types';
 import { currentMonth, uid } from '../lib/format';
-import { dedupeKey, type ImportRow } from '../lib/csv';
+import { dedupeKey, importCsv, type ImportRow } from '../lib/csv';
 
 /**
  * All writes go through this module. Screens never touch Dexie directly for
@@ -12,35 +11,70 @@ import { dedupeKey, type ImportRow } from '../lib/csv';
 
 type NewExpense = Omit<Expense, 'id' | 'updatedAt' | 'deleted' | 'dirty' | 'createdAt'>;
 
+/**
+ * Notebook history bundled with the app (src/data/history/*.csv). It is imported
+ * once per phone. If the folder is empty the app simply starts blank.
+ */
+const HISTORY = import.meta.glob('./history/*.csv', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+
+/** Demo data from v1 (removed): rows carried `sample: true`; the wedding fund opening was set to this. */
+const OLD_SAMPLE_WEDDING_OPENING = 600000;
+
+function skipSeed(): boolean {
+  try {
+    return localStorage.getItem('skipSample') === '1'; // set by "Erase everything"
+  } catch {
+    return false;
+  }
+}
+
 export async function initDb(): Promise<void> {
   await db.transaction('rw', [db.settings, db.categories, db.expenses, db.settlements, db.fundEntries, db.meta], async () => {
     if (!(await db.settings.get('app'))) await db.settings.put(defaultSettings(currentMonth()));
     if ((await db.categories.count()) === 0) await db.categories.bulkAdd(DEFAULT_CATEGORIES.map((c) => ({ ...c })));
-    const seeded = await db.meta.get('seeded');
-    let skipSample = false;
-    try {
-      skipSample = localStorage.getItem('skipSample') === '1';
-    } catch {
-      /* ignore */
+
+    // v2: shared expenses only + the real notebook history instead of demo data. Runs once.
+    if ((await db.meta.get('v2'))?.value) return;
+    const settings = (await db.settings.get('app'))!;
+    const sampleCarStart = (await db.meta.get('sampleCarStart'))?.value;
+
+    // 1. Remove v1 demo data, if this phone had it.
+    if ((await db.meta.get('hasSample'))?.value) {
+      await db.expenses.bulkDelete((await db.expenses.filter((e) => !!e.sample).primaryKeys()) as string[]);
+      await db.settlements.bulkDelete((await db.settlements.filter((x) => !!x.sample).primaryKeys()) as string[]);
+      await db.fundEntries.bulkDelete((await db.fundEntries.filter((f) => !!f.sample).primaryKeys()) as string[]);
+      if (settings.weddingFund.opening === OLD_SAMPLE_WEDDING_OPENING) settings.weddingFund = { opening: 0 };
     }
-    if (!seeded && skipSample) await db.meta.put({ key: 'seeded', value: true });
-    else if (!seeded) {
-      const { expenses, settlements, fundEntries, weddingOpening, carStart } = buildSampleData();
-      await db.expenses.bulkAdd(expenses);
-      await db.settlements.bulkAdd(settlements);
-      await db.fundEntries.bulkAdd(fundEntries);
-      const s = (await db.settings.get('app'))!;
-      await db.settings.put({
-        ...s,
-        weddingFund: { opening: weddingOpening },
-        carFund: { ...s.carFund, startMonth: carStart },
-        updatedAt: Date.now(),
-        dirty: 1,
-      });
-      await db.meta.put({ key: 'seeded', value: true });
-      await db.meta.put({ key: 'hasSample', value: true });
-      await db.meta.put({ key: 'sampleCarStart', value: carStart });
+
+    // 2. Every category is shared; drop the old personal-only "Clothes & personal" if unused; add "Food & takeaway".
+    const live = (await db.expenses.filter((e) => !e.deleted).toArray()).map((e) => e.categoryId);
+    for (const c of await db.categories.toArray()) {
+      if (c.id === 'clothes' && !c.deleted && !live.includes('clothes')) await db.categories.update(c.id, { deleted: 1 });
+      else if (c.kind !== 'shared') await db.categories.update(c.id, { kind: 'shared' });
     }
+    if (!(await db.categories.get('food'))) await db.categories.add({ ...DEFAULT_CATEGORIES.find((c) => c.id === 'food')! });
+
+    // 3. Import the notebook history (skipping anything already there).
+    if (!skipSeed()) {
+      const categories = (await db.categories.toArray()).filter((c) => !c.deleted);
+      const rows = Object.values(HISTORY).flatMap((text) => importCsv(text, categories, settings.payerNames, 'misc').rows);
+      const existing = new Set((await db.expenses.filter((e) => !e.deleted).toArray()).map(dedupeKey));
+      const now = Date.now();
+      const fresh = rows.filter((r) => !existing.has(dedupeKey(r)));
+      await db.expenses.bulkAdd(fresh.map((r, i) => ({ ...r, id: uid(), createdAt: now + i, updatedAt: 0, deleted: 0 as const, dirty: 1 as const })));
+
+      // The car fund starts accruing from the first month with car spending in the history.
+      const firstCar = rows.filter((r) => r.categoryId === settings.carFund.categoryId).map((r) => r.date.slice(0, 7)).sort()[0];
+      const untouched = settings.carFund.startMonth === sampleCarStart || settings.carFund.startMonth === currentMonth();
+      if (firstCar && untouched) settings.carFund = { ...settings.carFund, startMonth: firstCar };
+    }
+
+    await db.settings.put({ ...settings, updatedAt: Date.now(), dirty: 1 });
+    await db.meta.bulkPut([
+      { key: 'v2', value: true },
+      { key: 'seeded', value: true },
+      { key: 'hasSample', value: false },
+    ]);
   });
 }
 
@@ -131,33 +165,11 @@ export async function moveCategory(id: string, dir: -1 | 1): Promise<void> {
   });
 }
 
-/* Sample data ----------------------------------------------------------- */
-
-export async function clearSampleData(): Promise<number> {
-  return db.transaction('rw', [db.expenses, db.settlements, db.fundEntries, db.meta, db.settings], async () => {
-    const ids = (await db.expenses.filter((e) => !!e.sample).primaryKeys()) as string[];
-    // Hard delete: sample rows were never meant to sync anywhere.
-    await db.expenses.bulkDelete(ids);
-    await db.settlements.bulkDelete((await db.settlements.filter((s) => !!s.sample).primaryKeys()) as string[]);
-    await db.fundEntries.bulkDelete((await db.fundEntries.filter((f) => !!f.sample).primaryKeys()) as string[]);
-    await db.meta.put({ key: 'hasSample', value: false });
-    // Undo the sample tweaks to settings, unless you've already changed them yourself.
-    const s = (await db.settings.get('app'))!;
-    const sampleCarStart = (await db.meta.get('sampleCarStart'))?.value;
-    await db.settings.put({
-      ...s,
-      weddingFund: s.weddingFund.opening === SAMPLE_WEDDING_OPENING ? { opening: 0 } : s.weddingFund,
-      carFund: s.carFund.startMonth === sampleCarStart ? { ...s.carFund, startMonth: currentMonth() } : s.carFund,
-      updatedAt: Date.now(),
-      dirty: 1,
-    });
-    return ids.length;
-  });
-}
+/* Danger zone ---------------------------------------------------------- */
 
 export async function eraseEverything(): Promise<void> {
   try {
-    localStorage.setItem('skipSample', '1'); // don't bring the demo data back
+    localStorage.setItem('skipSample', '1'); // don't re-import the notebook history
   } catch {
     /* ignore */
   }

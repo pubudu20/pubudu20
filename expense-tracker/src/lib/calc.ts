@@ -125,8 +125,8 @@ export interface MonthSummary {
   myShare: Record<PayerId, number>;
   incomeLkr: Record<PayerId, number>;
   /**
-   * income − my share of spending. For the car-fund category the actual repair
-   * spend is replaced by the fixed monthly set-aside (the fund absorbs the lumps).
+   * income − my share of spending, with the car category's actual repair bills
+   * replaced by the fixed monthly car-fund set-aside (the fund absorbs the lumps).
    */
   plannedSavings: Record<PayerId, number>;
   weddingFundSpent: number;
@@ -162,10 +162,15 @@ export function monthSummary(
     p2: Math.round(settings.incomeUsd.p2 * settings.exchangeRate),
   };
 
-  // The car is p1's: p1 sets aside the fixed monthly amount instead of the lumpy actuals.
+  // Savings use the fixed car-fund set-aside instead of the lumpy repair bills.
+  // A shared car category splits the set-aside like any shared cost; a personal one is p1's.
+  const carShared = cats.get(carId)?.kind === 'shared';
+  const carActual = sum(monthly.filter((e) => e.categoryId === carId).map((e) => e.amount));
+  const smoothedShared = carShared ? sharedSpent - carActual + settings.carFund.monthly : sharedSpent;
+  const p1Smoothed = Math.round((smoothedShared * settings.splitP1) / 100);
   const plannedSavings = {
-    p1: incomeLkr.p1 - (sharedShare.p1 + personal('p1', true) + settings.carFund.monthly),
-    p2: incomeLkr.p2 - myShare.p2,
+    p1: incomeLkr.p1 - (p1Smoothed + personal('p1', true) + (carShared ? 0 : settings.carFund.monthly)),
+    p2: incomeLkr.p2 - (smoothedShared - p1Smoothed + personal('p2', true)),
   };
 
   return {

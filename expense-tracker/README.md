@@ -1,6 +1,6 @@
 # Household Expenses (PWA)
 
-A fast, offline-first expense tracker for Pubudu & Hiruni. Built with React + TypeScript + Vite, Tailwind, and IndexedDB (Dexie). You can install it on your phone's home screen, and it works with no signal.
+A fast, offline-first tracker for Pubudu & Hiruni's **shared household spending** (everything is split 70:30). Pubudu logs day to day; Hiruni's monthly grocery and food-delivery totals are added in one go from the Settle screen. Built with React + TypeScript + Vite, Tailwind, and IndexedDB (Dexie). You can install it on your phone's home screen, and it works with no signal.
 
 ## Screens
 
@@ -9,23 +9,23 @@ A fast, offline-first expense tracker for Pubudu & Hiruni. Built with React + Ty
 | **＋ Add** (opens first) | Keypad for the amount, then the item and category chips. The date defaults to today and the payer to Pubudu. The category is suggested from past entries and keywords (PickMe → Rides, Cargills → Groceries, fuel → Fuel). Date and payer stay set between entries, which helps when copying from the notebook. Optional: note, one-off, paid from wedding fund. |
 | **Month** | Budget vs spent per category (amber from 80%, red when over), totals, each person's share, planned savings, and the month's entries (tap one to edit or delete). |
 | **Trends** | 6-month bar chart with one-offs stacked separately, categories more than 20% above their 3-month average, a list of one-off spikes, and a small chart per category. |
-| **Settle** | Each person's 70/30 share of shared spending vs what they actually paid → "Hiruni owes Pubudu Rs X". Record a full or part settlement. |
+| **Settle** | Add Hiruni's monthly totals (groceries + food deliveries). Each person's 70/30 share vs what they actually paid → "Hiruni owes Pubudu Rs X". Record a full or part settlement. |
 | **More** | Insights, Car fund, Wedding gift fund, Import/Export CSV, Settings. |
 
 ## Rules the app uses
 
-- **Shared** categories are split by the setting (default 70:30). **Personal** categories are 100% the payer's.
+- Only shared household spending is tracked. Every category is split by the setting (default 70:30). Personal spending stays out of the app.
 - **Wedding-fund purchases** come out of the gift fund's balance. They don't count against the monthly budget, settle-up, or trends.
 - **One-off** expenses still count in the budget and settle-up, but they're left out of the "normal month" trend lines and the >20% flags.
 - **Car fund:** Rs 25,000 accrues every month from the start month. Every expense in *Car maintenance & repairs* draws it down.
-- **Planned savings** = income (USD × rate) − your share of spending. For Pubudu, actual car repairs are replaced by the fixed Rs 25,000 set-aside, because the fund absorbs the lumpy repairs.
+- **Planned savings** = income (USD × rate) − your 70/30 share of spending, with actual car repairs replaced by the steady Rs 25,000 set-aside (the fund absorbs the lumpy repairs).
 
 ## Data model
 
 ```
 Expense     id, date (YYYY-MM-DD), item, categoryId, amount (LKR int), paidBy (p1|p2),
-            note?, oneOff?, fromWeddingFund?, sample?, createdAt
-Category    id, name, kind (shared|personal), budget, order
+            note?, oneOff?, fromWeddingFund?, createdAt
+Category    id, name, kind (always 'shared' for now), budget, order
 Settlement  id, date, month (YYYY-MM), from, to, amount, note?
 FundEntry   id, fund ('wedding'), date, amount (+deposit / −withdrawal), note
 Settings    payer names, incomes (USD), exchange rate, split %, car fund {category, monthly,
@@ -39,7 +39,7 @@ Code map:
 - `src/lib/calc.ts`: all the money logic as pure functions (split, settle-up, budgets, car fund, wedding ledger, trends). Tested in `calc.test.ts`.
 - `src/lib/insights.ts`: plain-English insights.
 - `src/lib/csv.ts`, `src/lib/suggest.ts`: CSV import/export and category suggestions.
-- `src/data/`: Dexie database, write API (`repo.ts`), live read hook, sample data, and the sync skeleton.
+- `src/data/`: Dexie database, write API (`repo.ts`), live read hook, history import, and the sync skeleton.
 - `src/screens/`: one file per screen.
 
 ## Run locally
@@ -55,7 +55,9 @@ npm run build      # production build in dist/
 npm run preview    # serve the production build (service worker active)
 ```
 
-The app starts with sample data for the last 3 months. Remove it with **Clear sample** on the Month screen or in Settings. Your own entries are never touched.
+### Notebook history
+
+Any CSV in `src/data/history/` is imported automatically the first time the app opens on a phone (rows already there are skipped). Without one, the app starts empty and you can import the CSV from **More → Import / export** instead.
 
 ## Deploy free on Vercel
 

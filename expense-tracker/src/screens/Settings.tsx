@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../context';
-import { addCategory, clearSampleData, deleteCategory, eraseEverything, moveCategory, saveCategory, saveSettings } from '../data/repo';
-import type { Category, CategoryKind, Settings as S } from '../data/types';
+import { addCategory, deleteCategory, eraseEverything, moveCategory, saveCategory, saveSettings } from '../data/repo';
+import type { Category, Settings as S } from '../data/types';
 import { rs } from '../lib/format';
 import { sum } from '../lib/calc';
 import { Page } from '../components/ui';
@@ -74,10 +74,6 @@ function CategoryRow({ c, first, last }: { c: Category; first: boolean; last: bo
           />
           <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm muted">Rs</span>
         </div>
-        <select className="input w-32! shrink-0" value={c.kind} aria-label="Shared or personal" onChange={(e) => commit({ kind: e.target.value as CategoryKind })}>
-          <option value="shared">Shared</option>
-          <option value="personal">Personal</option>
-        </select>
         <button
           className="grid w-11 shrink-0 place-items-center rounded-xl bg-red-50 text-red-600 dark:bg-red-950 dark:text-red-300"
           aria-label={`Delete ${c.name}`}
@@ -91,7 +87,7 @@ function CategoryRow({ c, first, last }: { c: Category; first: boolean; last: bo
 }
 
 export default function Settings() {
-  const { settings, categories, hasSample, toast } = useApp();
+  const { settings, categories, toast } = useApp();
   const [theme, setTheme] = useState<Theme>(() => {
     try {
       return (localStorage.getItem('theme') as Theme) || 'system';
@@ -99,7 +95,7 @@ export default function Settings() {
       return 'system';
     }
   });
-  const [newCat, setNewCat] = useState({ name: '', budget: '', kind: 'shared' as CategoryKind });
+  const [newCat, setNewCat] = useState({ name: '', budget: '' });
   const save = (c: Partial<S>) => saveSettings(c).then(() => toast('Saved'));
 
   return (
@@ -109,7 +105,7 @@ export default function Settings() {
         <div className="grid grid-cols-2 gap-3">
           {(['p1', 'p2'] as const).map((p) => (
             <label key={p} className="block">
-              <span className="label">{p === 'p1' ? 'Payer 1 (default)' : 'Payer 2'}</span>
+              <span className="label">{p === 'p1' ? 'You (default payer)' : 'Partner'}</span>
               <input
                 className="input"
                 defaultValue={settings.payerNames[p]}
@@ -121,14 +117,14 @@ export default function Settings() {
           <NumField label={`${settings.payerNames.p2}'s income`} suffix="USD" value={settings.incomeUsd.p2} onSave={(n) => save({ incomeUsd: { ...settings.incomeUsd, p2: n } })} />
           <NumField label="Exchange rate" suffix="LKR/$" value={settings.exchangeRate} onSave={(n) => n > 0 && save({ exchangeRate: n })} />
           <NumField
-            label={`${settings.payerNames.p1}'s share of shared`}
+            label={`${settings.payerNames.p1}'s share`}
             suffix="%"
             value={settings.splitP1}
             onSave={(n) => n >= 0 && n <= 100 && save({ splitP1: n })}
           />
         </div>
         <p className="text-sm muted">
-          Incomes: {rs(settings.incomeUsd.p1 * settings.exchangeRate)} + {rs(settings.incomeUsd.p2 * settings.exchangeRate)} a month. Shared split{' '}
+          Incomes: {rs(settings.incomeUsd.p1 * settings.exchangeRate)} + {rs(settings.incomeUsd.p2 * settings.exchangeRate)} a month. Split{' '}
           {settings.splitP1}:{100 - settings.splitP1}.
         </p>
       </section>
@@ -168,17 +164,13 @@ export default function Settings() {
           <input className="input" placeholder="Name" value={newCat.name} onChange={(e) => setNewCat({ ...newCat, name: e.target.value })} />
           <div className="flex gap-2">
             <input className="input tnum" inputMode="numeric" placeholder="Budget (Rs)" value={newCat.budget} onChange={(e) => setNewCat({ ...newCat, budget: e.target.value.replace(/[^\d]/g, '') })} />
-            <select className="input w-32! shrink-0" value={newCat.kind} onChange={(e) => setNewCat({ ...newCat, kind: e.target.value as CategoryKind })}>
-              <option value="shared">Shared</option>
-              <option value="personal">Personal</option>
-            </select>
           </div>
           <button
             className="btn-primary w-full"
             disabled={!newCat.name.trim()}
             onClick={async () => {
-              await addCategory({ name: newCat.name.trim(), kind: newCat.kind, budget: Number(newCat.budget || 0) });
-              setNewCat({ name: '', budget: '', kind: newCat.kind });
+              await addCategory({ name: newCat.name.trim(), kind: 'shared', budget: Number(newCat.budget || 0) });
+              setNewCat({ name: '', budget: '' });
               toast('Category added');
             }}
           >
@@ -208,17 +200,6 @@ export default function Settings() {
       <section className="card space-y-2">
         <h2 className="font-semibold">Data</h2>
         <p className="text-sm muted">Everything is stored on this phone only (works offline). Export a CSV now and then as a backup.</p>
-        {hasSample && (
-          <button
-            className="btn-ghost w-full"
-            onClick={async () => {
-              if (!confirm('Remove all sample entries? Your own entries stay.')) return;
-              toast(`Removed ${await clearSampleData()} sample entries`);
-            }}
-          >
-            Clear sample data
-          </button>
-        )}
         <button
           className="btn-danger w-full"
           onClick={() => confirm('Erase ALL expenses, settings and categories on this phone? This cannot be undone.') && confirm('Really erase everything?') && eraseEverything()}

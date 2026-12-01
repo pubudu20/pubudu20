@@ -11,7 +11,6 @@ export interface AppData {
   expenses: Expense[];
   settlements: Settlement[];
   fundEntries: FundEntry[];
-  hasSample: boolean;
 }
 
 export function useAppData(): AppData | undefined {
@@ -20,10 +19,9 @@ export function useAppData(): AppData | undefined {
   const expenses = useLiveQuery(() => db.expenses.orderBy('date').filter((e) => !e.deleted).toArray());
   const settlements = useLiveQuery(() => db.settlements.filter((s) => !s.deleted).toArray());
   const fundEntries = useLiveQuery(() => db.fundEntries.filter((f) => !f.deleted).toArray());
-  const hasSample = useLiveQuery(async () => !!(await db.meta.get('hasSample'))?.value);
 
   return useMemo(() => {
-    if (!settings || !allCategories || !expenses || !settlements || !fundEntries || hasSample === undefined) return undefined;
+    if (!settings || !allCategories || !expenses || !settlements || !fundEntries) return undefined;
     return {
       settings,
       allCategories,
@@ -31,7 +29,6 @@ export function useAppData(): AppData | undefined {
       expenses,
       settlements,
       fundEntries,
-      hasSample,
     };
-  }, [settings, allCategories, expenses, settlements, fundEntries, hasSample]);
+  }, [settings, allCategories, expenses, settlements, fundEntries]);
 }

@@ -27,6 +27,11 @@ const ex = (date: string, categoryId: string, amount: number, paidBy: PayerId = 
   ...extra,
 });
 const cats = DEFAULT_CATEGORIES;
+/** The original two-kind setup (fuel, car, clothes personal) — calc still supports it. */
+const mixedCats = [
+  ...DEFAULT_CATEGORIES.map((c) => (['fuel', 'car', 'rides', 'medical', 'misc'].includes(c.id) ? { ...c, kind: 'personal' as const } : c)),
+  { ...DEFAULT_CATEGORIES[0], id: 'clothes', name: 'Clothes & personal', kind: 'personal' as const, budget: 8000 },
+];
 const settings = { ...defaultSettings('2026-09'), carFund: { categoryId: 'car', monthly: 25000, startMonth: '2026-09', opening: 0 } };
 
 describe('budgetLevel', () => {
@@ -72,14 +77,14 @@ describe('settleUp (70/30)', () => {
     expect(settleUp(cats, list, [], '2026-11', 70).p2OwesP1).toBe(30000);
   });
 
-  it('ignores personal costs and wedding-fund purchases', () => {
+  it('ignores personal costs and wedding-fund purchases (if personal categories exist)', () => {
     const list = [
       ex('2026-11-01', 'groceries', 10000, 'p1'),
       ex('2026-11-02', 'fuel', 50000, 'p1'), // personal: 100% payer's
       ex('2026-11-03', 'clothes', 9000, 'p2'), // personal
       ex('2026-11-04', 'house', 145000, 'p1', { fromWeddingFund: true }),
     ];
-    const r = settleUp(cats, list, [], '2026-11', 70);
+    const r = settleUp(mixedCats, list, [], '2026-11', 70);
     expect(r.sharedTotal).toBe(10000);
     expect(r.p2OwesP1).toBe(3000);
   });
@@ -108,7 +113,20 @@ describe('settleUp (70/30)', () => {
 });
 
 describe('monthSummary', () => {
-  it('computes each person’s share and planned savings', () => {
+  it('all-shared: splits everything 70/30 and smooths car repairs into the 25k set-aside', () => {
+    const list = [
+      ex('2026-11-01', 'rent', 70000, 'p1'),
+      ex('2026-11-02', 'groceries', 30000, 'p2'),
+      ex('2026-11-29', 'car', 87300, 'p1', { oneOff: true }),
+    ];
+    const s = monthSummary(cats, list, '2026-11', settings);
+    expect(s.sharedSpent).toBe(187300);
+    expect(s.myShare).toEqual({ p1: 131110, p2: 56190 });
+    // smoothed shared = 100,000 + 25,000 set-aside = 125,000 → 87,500 / 37,500
+    expect(s.plannedSavings).toEqual({ p1: 837500 - 87500, p2: 402000 - 37500 });
+  });
+
+  it('with personal categories: computes each person’s share and planned savings', () => {
     const list = [
       ex('2026-11-01', 'rent', 70000, 'p1'),
       ex('2026-11-02', 'groceries', 30000, 'p2'),
@@ -116,7 +134,7 @@ describe('monthSummary', () => {
       ex('2026-11-04', 'clothes', 5000, 'p2'),
       ex('2026-11-05', 'car', 80000, 'p1'), // big repair: replaced by the 25k set-aside in savings
     ];
-    const s = monthSummary(cats, list, '2026-11', settings);
+    const s = monthSummary(mixedCats, list, '2026-11', settings);
     expect(s.sharedSpent).toBe(100000);
     expect(s.myShare.p1).toBe(70000 + 20000 + 80000);
     expect(s.myShare.p2).toBe(30000 + 5000);
