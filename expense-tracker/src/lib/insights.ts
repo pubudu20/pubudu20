@@ -87,9 +87,9 @@ export function generateInsights(
     const fuel = changes.find((x) => x.id === 'fuel');
     const rides = changes.find((x) => x.id === 'rides');
     if (fuel && rides && rides.change > 0.15 && fuel.change < -0.15) {
-      out.push({ tone: 'info', text: `Rides rose ${pct(rides.change)} while fuel fell ${pct(fuel.change)} — car off the road more?` });
+      out.push({ tone: 'info', text: `${name('rides')} rose ${pct(rides.change)} while fuel fell ${pct(fuel.change)} — car off the road more?` });
     } else if (fuel && rides && fuel.change > 0.15 && rides.change < -0.15) {
-      out.push({ tone: 'info', text: `Fuel rose ${pct(fuel.change)} while rides fell ${pct(rides.change)} — driving more, fewer PickMes.` });
+      out.push({ tone: 'info', text: `Fuel rose ${pct(fuel.change)} while ${name('rides')} fell ${pct(rides.change)} — driving more, fewer rides.` });
     } else if (riser && faller && riser.change > 0.25 && faller.change < -0.25) {
       out.push({ tone: 'info', text: `${name(riser.id)} rose ${pct(riser.change)} while ${name(faller.id)} fell ${pct(faller.change)} vs ${monthLabel(addMonths(month, -1))}.` });
     }

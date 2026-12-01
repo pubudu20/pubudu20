@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useApp } from '../context';
 import { importCsv, toCsv, type ImportResult } from '../lib/csv';
 import { fmtDate, monthLabel, monthOf, rs, todayIso } from '../lib/format';
-import { importExpenses } from '../data/repo';
+import { addCategory, importExpenses, importOverlap } from '../data/repo';
+import { db } from '../data/db';
 import { sum } from '../lib/calc';
 import { Page } from '../components/ui';
 
@@ -16,7 +17,10 @@ function download(name: string, text: string) {
 export default function ImportExport() {
   const { expenses, allCategories, categories, settings, month, toast, catName, payer } = useApp();
   const [preview, setPreview] = useState<ImportResult | null>(null);
+  const [text, setText] = useState('');
+  const [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState(false);
+  const overlap = preview ? importOverlap(preview.rows, expenses) : [];
 
   const exportRows = (list: typeof expenses, name: string) => {
     if (!list.length) return toast('Nothing to export');
@@ -25,18 +29,25 @@ export default function ImportExport() {
 
   const onFile = async (f: File | undefined) => {
     if (!f) return;
-    const text = await f.text();
-    const fallback = categories.find((c) => c.id === 'misc')?.id ?? categories[categories.length - 1].id;
-    setPreview(importCsv(text, categories, settings.payerNames, fallback));
+    const t = await f.text();
+    const r = importCsv(t, categories, settings.payerNames, fallback());
+    setText(t);
+    setPreview(r);
+    setReplace(importOverlap(r.rows, expenses).length > 0);
   };
+  const fallback = () => categories.find((c) => c.id === 'misc')?.id ?? categories[categories.length - 1].id;
 
   const confirmImport = async () => {
     if (!preview) return;
     setBusy(true);
-    const { added, skipped } = await importExpenses(preview.rows);
+    // Create any categories from the file that the app doesn't have yet, then re-read the file against them.
+    for (const name of preview.unknownCategories) await addCategory({ name, kind: 'shared', budget: 0 });
+    const fresh = (await db.categories.toArray()).filter((c) => !c.deleted);
+    const rows = importCsv(text, fresh, settings.payerNames, fallback()).rows;
+    const { added, skipped, replaced } = await importExpenses(rows, { replace });
     setBusy(false);
     setPreview(null);
-    toast(`Imported ${added} expenses${skipped ? ` · skipped ${skipped} duplicates` : ''}`);
+    toast(`Imported ${added}${replaced ? ` · replaced ${replaced} old` : ''}${skipped ? ` · skipped ${skipped} duplicates` : ''}`);
   };
 
   const months = preview ? [...new Set(preview.rows.map((r) => monthOf(r.date)))].sort() : [];
@@ -75,8 +86,17 @@ export default function ImportExport() {
           </p>
           {preview.unknownCategories.length > 0 && (
             <p className="rounded-xl bg-amber-50 p-3 text-sm dark:bg-amber-950/40">
-              Unknown categories went to Miscellaneous: {preview.unknownCategories.join(', ')}. Add them in Settings first and re-import if you want them kept.
+              New categories will be added: <strong>{preview.unknownCategories.join(', ')}</strong>. Set their budgets in Settings afterwards.
             </p>
+          )}
+          {overlap.length > 0 && (
+            <label className="flex cursor-pointer gap-3 rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-950">
+              <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-teal-700" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
+              <span>
+                <strong>Replace the {overlap.length} entries already in these months</strong> ({rs(sum(overlap.map((e) => e.amount)))}, paid by{' '}
+                {[...new Set(overlap.map((e) => payer(e.paidBy)))].join(' & ')}). Use this when re-importing a corrected notebook. Untick to only add new rows.
+              </span>
+            </label>
           )}
           {preview.errors.length > 0 && (
             <details className="rounded-xl bg-red-50 p-3 text-sm dark:bg-red-950/40">
@@ -92,7 +112,7 @@ export default function ImportExport() {
             {preview.rows.slice(0, 50).map((r, i) => (
               <li key={i} className="flex justify-between gap-2 py-1.5">
                 <span className="min-w-0 truncate">
-                  {fmtDate(r.date)} · {r.item} <span className="muted">· {catName(r.categoryId)} · {payer(r.paidBy)}</span>
+                  {fmtDate(r.date)} · {r.item} <span className="muted">· {preview.unknownCategories.includes(preview.sourceCategories[i]) ? preview.sourceCategories[i] : catName(r.categoryId)} · {payer(r.paidBy)}</span>
                 </span>
                 <span className="tnum shrink-0">{rs(r.amount)}</span>
               </li>

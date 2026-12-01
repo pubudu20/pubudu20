@@ -6,7 +6,7 @@ import { settleUp, sum } from '../lib/calc';
 import type { Expense } from './types';
 
 // The history file is personal data and may be kept out of the repo; these checks only apply when it's present.
-const file = new URL('./history/notebook-2026-09-to-11.csv', import.meta.url);
+const file = new URL('./history/expenses-2026-09-to-11.csv', import.meta.url);
 const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
 const names = { p1: 'Pubudu', p2: 'Hiruni' };
 
@@ -22,8 +22,8 @@ describe.skipIf(!text)('bundled notebook history', () => {
 
   it('matches the notebook totals', () => {
     expect(total('2026-09')).toBe(70000);
-    expect(total('2026-10')).toBe(230165);
-    expect(total('2026-11')).toBe(249001);
+    expect(total('2026-10') + total('2026-09')).toBe(300165); // notebook page total (incl. September rent)
+    expect(total('2026-11')).toBe(246993); // notebook page total
   });
 
   it('works out October settle-up', () => {

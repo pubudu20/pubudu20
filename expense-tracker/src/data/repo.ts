@@ -1,5 +1,5 @@
 import { db } from './db';
-import { DEFAULT_CATEGORIES, defaultSettings } from './defaults';
+import { DEFAULT_CATEGORIES, RENAMED_FROM, defaultSettings } from './defaults';
 import type { Category, Expense, FundEntry, Settings, Settlement } from './types';
 import { currentMonth, uid } from '../lib/format';
 import { dedupeKey, importCsv, type ImportRow } from '../lib/csv';
@@ -33,8 +33,33 @@ export async function initDb(): Promise<void> {
     if (!(await db.settings.get('app'))) await db.settings.put(defaultSettings(currentMonth()));
     if ((await db.categories.count()) === 0) await db.categories.bulkAdd(DEFAULT_CATEGORIES.map((c) => ({ ...c })));
 
-    // v2: shared expenses only + the real notebook history instead of demo data. Runs once.
-    if ((await db.meta.get('v2'))?.value) return;
+    if (!(await db.meta.get('v2'))?.value) await migrateV2();
+    if (!(await db.meta.get('v3'))?.value) await migrateV3();
+  });
+}
+
+/** v3: categories renamed / split to match the notebook (PickMe, Highway tolls, Gifts to Hiruni …). */
+async function migrateV3(): Promise<void> {
+  for (const d of DEFAULT_CATEGORIES) {
+    const c = await db.categories.get(d.id);
+    if (!c) {
+      await db.categories.add({ ...d });
+      continue;
+    }
+    const changes: Partial<Category> = { order: d.order };
+    if ((RENAMED_FROM[d.id] ?? []).includes(c.name)) changes.name = d.name;
+    if (c.deleted && d.id === 'clothes') Object.assign(changes, { deleted: 0, kind: 'shared', budget: d.budget });
+    await db.categories.update(d.id, changes);
+  }
+  // Categories you added yourself go after the built-in ones.
+  const builtIn = new Set(DEFAULT_CATEGORIES.map((c) => c.id));
+  for (const c of await db.categories.toArray()) if (!builtIn.has(c.id)) await db.categories.update(c.id, { order: 100 + c.order });
+  await db.meta.put({ key: 'v3', value: true });
+}
+
+/** v2: shared expenses only + the notebook history instead of demo data. */
+async function migrateV2(): Promise<void> {
+  {
     const settings = (await db.settings.get('app'))!;
     const sampleCarStart = (await db.meta.get('sampleCarStart'))?.value;
 
@@ -46,13 +71,8 @@ export async function initDb(): Promise<void> {
       if (settings.weddingFund.opening === OLD_SAMPLE_WEDDING_OPENING) settings.weddingFund = { opening: 0 };
     }
 
-    // 2. Every category is shared; drop the old personal-only "Clothes & personal" if unused; add "Food & takeaway".
-    const live = (await db.expenses.filter((e) => !e.deleted).toArray()).map((e) => e.categoryId);
-    for (const c of await db.categories.toArray()) {
-      if (c.id === 'clothes' && !c.deleted && !live.includes('clothes')) await db.categories.update(c.id, { deleted: 1 });
-      else if (c.kind !== 'shared') await db.categories.update(c.id, { kind: 'shared' });
-    }
-    if (!(await db.categories.get('food'))) await db.categories.add({ ...DEFAULT_CATEGORIES.find((c) => c.id === 'food')! });
+    // 2. Every category is shared (new built-in categories are added in v3).
+    for (const c of await db.categories.toArray()) if (c.kind !== 'shared') await db.categories.update(c.id, { kind: 'shared' });
 
     // 3. Import the notebook history (skipping anything already there).
     if (!skipSeed()) {
@@ -75,7 +95,7 @@ export async function initDb(): Promise<void> {
       { key: 'seeded', value: true },
       { key: 'hasSample', value: false },
     ]);
-  });
+  }
 }
 
 /* Expenses -------------------------------------------------------------- */
@@ -98,9 +118,30 @@ export async function restoreExpense(id: string): Promise<void> {
   await db.expenses.update(id, { deleted: 0 });
 }
 
-export async function importExpenses(rows: ImportRow[]): Promise<{ added: number; skipped: number }> {
-  return db.transaction('rw', db.expenses, async () => {
-    const existing = new Set((await db.expenses.filter((e) => !e.deleted).toArray()).map(dedupeKey));
+/** Entries already in the app for the months (and payers) a CSV covers — what "replace" would remove. */
+export function importOverlap(rows: ImportRow[], expenses: Expense[]): Expense[] {
+  const months = new Set(rows.map((r) => r.date.slice(0, 7)));
+  const payers = new Set(rows.map((r) => r.paidBy));
+  return expenses.filter((e) => !e.deleted && months.has(e.date.slice(0, 7)) && payers.has(e.paidBy));
+}
+
+/**
+ * Add imported rows. With `replace`, entries already in those months from the same payer(s)
+ * are removed first (so re-importing a corrected notebook doesn't double up); otherwise
+ * exact duplicates are skipped. Also moves the car-fund start back if the file has
+ * earlier car expenses, so they count against the fund.
+ */
+export async function importExpenses(rows: ImportRow[], opts: { replace?: boolean } = {}): Promise<{ added: number; skipped: number; replaced: number }> {
+  const result = await db.transaction('rw', db.expenses, async () => {
+    const live = await db.expenses.filter((e) => !e.deleted).toArray();
+    let replaced = 0;
+    if (opts.replace) {
+      const old = importOverlap(rows, live);
+      await db.expenses.bulkUpdate(old.map((e) => ({ key: e.id, changes: { deleted: 1 as const } })));
+      replaced = old.length;
+    }
+    const oldIds = new Set(opts.replace ? importOverlap(rows, live).map((e) => e.id) : []);
+    const existing = new Set(live.filter((e) => !oldIds.has(e.id)).map(dedupeKey));
     const now = Date.now();
     const fresh = rows.filter((r) => {
       const k = dedupeKey(r);
@@ -111,8 +152,13 @@ export async function importExpenses(rows: ImportRow[]): Promise<{ added: number
     await db.expenses.bulkAdd(
       fresh.map((r, i) => ({ ...r, id: uid(), createdAt: now + i, updatedAt: 0, deleted: 0 as const, dirty: 1 as const })),
     );
-    return { added: fresh.length, skipped: rows.length - fresh.length };
+    return { added: fresh.length, skipped: rows.length - fresh.length, replaced };
   });
+
+  const s = (await db.settings.get('app'))!;
+  const firstCar = rows.filter((r) => r.categoryId === s.carFund.categoryId).map((r) => r.date.slice(0, 7)).sort()[0];
+  if (firstCar && firstCar < s.carFund.startMonth) await saveSettings({ carFund: { ...s.carFund, startMonth: firstCar } });
+  return result;
 }
 
 /* Settlements & funds ---------------------------------------------------- */
@@ -144,9 +190,11 @@ export async function saveCategory(c: Category): Promise<void> {
   await db.categories.put({ ...c, updatedAt: Date.now(), dirty: 1 });
 }
 
-export async function addCategory(c: Pick<Category, 'name' | 'kind' | 'budget'>): Promise<void> {
+export async function addCategory(c: Pick<Category, 'name' | 'kind' | 'budget'>): Promise<string> {
   const max = (await db.categories.orderBy('order').last())?.order ?? 0;
-  await db.categories.add({ ...c, id: uid(), order: max + 1, updatedAt: 0, deleted: 0, dirty: 1 });
+  const id = uid();
+  await db.categories.add({ ...c, id, order: max + 1, updatedAt: 0, deleted: 0, dirty: 1 });
+  return id;
 }
 
 /** Soft-delete. Old expenses keep their categoryId and show as "(deleted) Name". */

@@ -23,7 +23,7 @@ export default function SettleUp() {
     const date = month === now ? todayIso() : month < now ? `${month}-${daysInMonth(month)}` : `${month}-01`;
     const parts = [
       { amount: Number(lump.groceries), categoryId: 'groceries', item: `Groceries – ${payer('p2')}'s ${monthLabel(month, true)} total` },
-      { amount: Number(lump.food), categoryId: 'food', item: `Food deliveries – ${payer('p2')}'s ${monthLabel(month, true)} total` },
+      { amount: Number(lump.food), categoryId: 'delivery', item: `Food deliveries – ${payer('p2')}'s ${monthLabel(month, true)} total` },
     ].filter((x) => x.amount > 0);
     for (const x of parts) await addExpense({ ...x, date, paidBy: 'p2' });
     setLump({ groceries: '', food: '' });
