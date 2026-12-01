@@ -1,17 +1,22 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '../context';
-import { budgetStatus, carFundBalance, inMonth, monthSummary } from '../lib/calc';
+import { budgetStatus, carFundBalance, inMonth, monthSummary, settleUp } from '../lib/calc';
 import { fmtDate, monthLabel, rs, todayIso } from '../lib/format';
 import { generateInsights } from '../lib/insights';
 import { Empty, MonthPicker, Page, ProgressBar, Stat, levelText } from '../components/ui';
+import { NORMAL_COLOR, ONEOFF_COLOR } from '../components/BarChart';
 
 export default function MonthView() {
   const app = useApp();
-  const { categories, expenses, settings, month, payer, catName, navigate } = app;
+  const { categories, expenses, settlements, settings, month, payer, catName, navigate } = app;
   const [showAll, setShowAll] = useState(false);
 
   const status = useMemo(() => budgetStatus(categories, expenses, month), [categories, expenses, month]);
   const summary = useMemo(() => monthSummary(categories, expenses, month, settings), [categories, expenses, month, settings]);
+  const paid = useMemo(
+    () => settleUp(categories, expenses, settlements, month, settings.splitP1),
+    [categories, expenses, settlements, month, settings.splitP1],
+  );
   const carBal = useMemo(() => carFundBalance(settings, expenses, month), [settings, expenses, month]);
   const entries = useMemo(
     () => expenses.filter(inMonth(month)).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt),
@@ -44,9 +49,9 @@ export default function MonthView() {
         {summary.weddingFundSpent > 0 && <div className="mt-2 text-xs muted">+ {rs(summary.weddingFundSpent)} paid from the wedding fund (not counted)</div>}
       </div>
 
+      <WhoPaid paid={paid} />
+
       <div className="grid grid-cols-2 gap-3">
-        <Stat label={`${payer('p1')}'s share`} value={rs(summary.myShare.p1)} sub={`${settings.splitP1}% of spending`} />
-        <Stat label={`${payer('p2')}'s share`} value={rs(summary.myShare.p2)} sub={`${100 - settings.splitP1}% of spending`} />
         <Stat
           label={`${payer('p1')} saves`}
           value={rs(summary.plannedSavings.p1)}
@@ -134,5 +139,71 @@ export default function MonthView() {
         )}
       </section>
     </Page>
+  );
+}
+
+/** Actually paid by each person this month, against their fair share, and who owes whom. */
+function WhoPaid({ paid }: { paid: ReturnType<typeof settleUp> }) {
+  const { payer, settings, navigate } = useApp();
+  const total = paid.paid.p1 + paid.paid.p2;
+  const p1Frac = total ? paid.paid.p1 / total : 0;
+  const owed = Math.abs(paid.p2OwesP1);
+  const debtor = paid.p2OwesP1 > 0 ? 'p2' : 'p1';
+  const creditor = debtor === 'p1' ? 'p2' : 'p1';
+  const people = [
+    { p: 'p1' as const, color: NORMAL_COLOR, pct: settings.splitP1 },
+    { p: 'p2' as const, color: ONEOFF_COLOR, pct: 100 - settings.splitP1 },
+  ];
+  return (
+    <div className="card">
+      <h2 className="mb-2 font-semibold">Who paid</h2>
+      <div className="grid grid-cols-2 gap-3">
+        {people.map(({ p, color, pct }) => (
+          <div key={p}>
+            <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide muted">
+              <span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />
+              {payer(p)} paid
+            </div>
+            <div className="tnum mt-0.5 text-xl font-bold">{rs(paid.paid[p])}</div>
+            <div className="tnum text-xs muted">
+              share ({pct}%) {rs(paid.share[p])}
+            </div>
+          </div>
+        ))}
+      </div>
+      {total > 0 && (
+        <div className="relative mt-3" aria-hidden>
+          <div className="flex h-3 gap-0.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+            <div style={{ width: `${p1Frac * 100}%`, background: NORMAL_COLOR }} />
+            <div className="flex-1" style={{ background: p1Frac < 1 ? ONEOFF_COLOR : undefined }} />
+          </div>
+          {/* fair-share marker */}
+          <div className="absolute -top-1 h-5 w-0.5 rounded bg-slate-900 dark:bg-white" style={{ left: `calc(${settings.splitP1}% - 1px)` }} />
+          <div className="mt-1 text-[11px] muted" style={{ paddingLeft: `calc(${Math.min(settings.splitP1, 75)}% - 2.5rem)` }}>
+            ▲ {settings.splitP1}/{100 - settings.splitP1} line
+          </div>
+        </div>
+      )}
+      <button
+        className="mt-2 flex min-h-11 w-full items-center justify-between rounded-xl bg-slate-50 px-3 text-left text-sm active:bg-slate-100 dark:bg-slate-950 dark:active:bg-slate-800"
+        onClick={() => navigate('settle')}
+      >
+        <span>
+          {total === 0 ? (
+            'Nothing paid yet'
+          ) : owed === 0 ? (
+            'All square ✅'
+          ) : (
+            <>
+              <strong>
+                {payer(debtor)} owes {payer(creditor)} {rs(owed)}
+              </strong>
+              {paid.settledToP1 !== 0 && <span className="muted"> (after settlements)</span>}
+            </>
+          )}
+        </span>
+        <span className="font-semibold text-teal-700 dark:text-teal-400">Settle →</span>
+      </button>
+    </div>
   );
 }
