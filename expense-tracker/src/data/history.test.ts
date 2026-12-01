@@ -17,19 +17,19 @@ describe.skipIf(!text)('bundled notebook history', () => {
   it('imports every row cleanly into existing categories', () => {
     expect(r.errors).toEqual([]);
     expect(r.unknownCategories).toEqual([]);
-    expect(r.rows).toHaveLength(101);
+    expect(r.rows).toHaveLength(94);
   });
 
   it('matches the notebook totals', () => {
     expect(total('2026-09')).toBe(70000);
-    expect(total('2026-10')).toBe(332710);
+    expect(total('2026-10')).toBe(230165);
     expect(total('2026-11')).toBe(249001);
   });
 
   it('works out October settle-up', () => {
     const ex = r.rows.map((x, i) => ({ ...x, id: String(i), createdAt: i, updatedAt: 0, deleted: 0, dirty: 0 }) as Expense);
     const oct = settleUp(DEFAULT_CATEGORIES, ex, [], '2026-10', 70);
-    expect(oct.paid.p2).toBe(102545);
-    expect(oct.p2OwesP1).toBe(-2732); // Pubudu owes Hiruni Rs 2,732
+    expect(oct.paid.p2).toBe(0); // Hiruni's rows are left out; her totals get added from the Settle screen
+    expect(oct.p2OwesP1).toBe(69049); // 30% of Rs 230,165
   });
 });
