@@ -10,7 +10,7 @@ import SettleUp from './screens/SettleUp';
 import Trends from './screens/Trends';
 import More from './screens/More';
 import Insights from './screens/Insights';
-import CarFund from './screens/CarFund';
+import Funds from './screens/Funds';
 import WeddingFund from './screens/WeddingFund';
 import ImportExport from './screens/ImportExport';
 import SettingsScreen from './screens/Settings';
@@ -22,7 +22,7 @@ const tabs = [
   { route: 'settle', label: 'Settle', Icon: IconScale },
   { route: 'more', label: 'More', Icon: IconMenu },
 ];
-const moreRoutes = ['more', 'insights', 'car', 'wedding', 'data', 'settings'];
+const moreRoutes = ['more', 'insights', 'funds', 'car', 'wedding', 'data', 'settings'];
 
 export default function App() {
   const data = useAppData();
@@ -65,7 +65,8 @@ export default function App() {
     case 'trends': screen = <Trends />; break;
     case 'more': screen = <More />; break;
     case 'insights': screen = <Insights />; break;
-    case 'car': screen = <CarFund />; break;
+    case 'car': screen = <Funds key="car" id="car" />; break;
+    case 'funds': screen = <Funds key={param ?? 'all'} id={param} />; break;
     case 'wedding': screen = <WeddingFund />; break;
     case 'data': screen = <ImportExport />; break;
     case 'settings': screen = <SettingsScreen />; break;

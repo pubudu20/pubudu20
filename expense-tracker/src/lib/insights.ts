@@ -1,5 +1,5 @@
 import type { Category, Expense, Settings } from '../data/types';
-import { budgetStatus, carFundBalance, categoryMap, inMonth, isBudgeted, risingCategories, sum } from './calc';
+import { budgetStatus, categoryMap, fundBalance, inMonth, isBudgeted, isFund, risingCategories, sum } from './calc';
 import { addMonths, daysInMonth, monthLabel, rs } from './format';
 
 export type InsightTone = 'good' | 'warn' | 'bad' | 'info';
@@ -106,7 +106,9 @@ export function generateInsights(
   }
 
   // Budgets
-  const status = budgetStatus(categories, expenses, month).filter((s) => s.category.id !== settings.carFund.categoryId);
+  // Funds that still have money cover their own overspend, so they don't count as "over budget".
+  const fundBal = new Map(categories.filter(isFund).map((c) => [c.id, fundBalance(c, expenses, month)]));
+  const status = budgetStatus(categories, expenses, month).filter((s) => !((fundBal.get(s.category.id) ?? -1) >= 0));
   const over = status.filter((s) => s.level === 'over');
   const warn = status.filter((s) => s.level === 'warn');
   if (over.length)
@@ -145,11 +147,14 @@ export function generateInsights(
     });
 
   // Car fund
-  const carBal = carFundBalance(settings, expenses, month);
-  const carSpent = cur.get(settings.carFund.categoryId) ?? 0;
-  if (carSpent > settings.carFund.monthly)
-    out.push({ tone: carBal >= 0 ? 'info' : 'bad', text: `Car repairs (${rs(carSpent)}) dipped into the car fund — balance now ${rs(carBal)}.` });
-  else if (carBal < 0) out.push({ tone: 'bad', text: `The car fund is ${rs(-carBal)} in the red.` });
+  // Funds
+  for (const c of categories.filter(isFund)) {
+    const bal = fundBal.get(c.id)!;
+    const spent = cur.get(c.id) ?? 0;
+    if (spent > c.budget)
+      out.push({ tone: bal >= 0 ? 'info' : 'bad', text: `${c.name} (${rs(spent)}) dipped into its fund — balance now ${rs(bal)}.` });
+    else if (bal < 0) out.push({ tone: 'bad', text: `The ${c.name} fund is ${rs(-bal)} in the red.` });
+  }
 
   // Personal: who spends on what
   const p1Personal = sum(thisMonth.filter((e) => e.paidBy === 'p1' && cats.get(e.categoryId)?.kind === 'personal').map((e) => e.amount));

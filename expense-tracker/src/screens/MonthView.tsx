@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '../context';
-import { budgetStatus, carFundBalance, inMonth, monthSummary, settleUp } from '../lib/calc';
+import { budgetStatus, fundBalance, inMonth, isFund, monthSummary, settleUp } from '../lib/calc';
 import { fmtDate, monthLabel, rs, todayIso } from '../lib/format';
 import { generateInsights } from '../lib/insights';
 import { Empty, MonthPicker, Page, ProgressBar, Stat, levelText } from '../components/ui';
@@ -17,7 +17,10 @@ export default function MonthView() {
     () => settleUp(categories, expenses, settlements, month, settings.splitP1),
     [categories, expenses, settlements, month, settings.splitP1],
   );
-  const carBal = useMemo(() => carFundBalance(settings, expenses, month), [settings, expenses, month]);
+  const fundBal = useMemo(
+    () => new Map(categories.filter(isFund).map((c) => [c.id, fundBalance(c, expenses, month)])),
+    [categories, expenses, month],
+  );
   const entries = useMemo(
     () => expenses.filter(inMonth(month)).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt),
     [expenses, month],
@@ -66,7 +69,7 @@ export default function MonthView() {
         />
       </div>
       <p className="-mt-2 text-xs muted">
-        Savings = income − your share of spending, counting car repairs as the steady {rs(settings.carFund.monthly)}/month car-fund set-aside instead of the actual bills.
+        Savings = income − your share of spending, counting each fund category (car, house…) as its steady monthly set-aside instead of the actual bills.
       </p>
 
       {topInsight && (
@@ -80,7 +83,8 @@ export default function MonthView() {
         <section key={sec.title} className="card space-y-4">
           <h2 className="font-semibold">{sec.title}</h2>
           {sec.rows.map((s) => {
-            const isCar = s.category.id === settings.carFund.categoryId;
+            const bal = fundBal.get(s.category.id);
+            const covered = bal !== undefined && bal >= 0 && s.level === 'over';
             return (
               <div key={s.category.id}>
                 <div className="flex items-baseline justify-between gap-2">
@@ -91,13 +95,13 @@ export default function MonthView() {
                   </span>
                 </div>
                 <div className="mt-1.5">
-                  <ProgressBar pct={s.pct} level={isCar && carBal >= 0 ? (s.level === 'over' ? 'warn' : s.level) : s.level} />
+                  <ProgressBar pct={s.pct} level={covered ? 'warn' : s.level} />
                 </div>
-                <div className={`mt-1 text-xs ${levelText[isCar && carBal >= 0 && s.level === 'over' ? 'warn' : s.level]}`}>
-                  {s.level === 'none' ? 'No budget set' : s.level === 'over' ? `${rs(s.spent - s.budget)} over${isCar && carBal >= 0 ? ', covered by the car fund' : ''}` : `${rs(s.remaining)} left`}
-                  {isCar && (
-                    <button className="ml-2 font-medium text-teal-700 dark:text-teal-400" onClick={() => navigate('car')}>
-                      · car fund {rs(carBal)}
+                <div className={`mt-1 text-xs ${levelText[covered ? 'warn' : s.level]}`}>
+                  {s.level === 'none' ? 'No budget set' : s.level === 'over' ? `${rs(s.spent - s.budget)} over${covered ? ', covered by its fund' : ''}` : `${rs(s.remaining)} left`}
+                  {bal !== undefined && (
+                    <button className="ml-2 font-medium text-teal-700 dark:text-teal-400" onClick={() => navigate(`funds/${s.category.id}`)}>
+                      · fund {rs(bal)}
                     </button>
                   )}
                 </div>

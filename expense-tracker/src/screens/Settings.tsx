@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { useApp } from '../context';
 import { addCategory, deleteCategory, eraseEverything, moveCategory, saveCategory, saveSettings } from '../data/repo';
 import type { Category, Settings as S } from '../data/types';
-import { rs } from '../lib/format';
+import { currentMonth, rs } from '../lib/format';
 import { sum } from '../lib/calc';
-import { Page } from '../components/ui';
+import { Page, Toggle } from '../components/ui';
 import { IconDown, IconTrash, IconUp } from '../components/Icons';
 
 type Theme = 'system' | 'light' | 'dark';
@@ -50,6 +50,7 @@ function CategoryRow({ c, first, last }: { c: Category; first: boolean; last: bo
     setName(c.name);
     setBudget(String(c.budget));
   }, [c.name, c.budget]);
+  const { expenses } = useApp();
   const commit = (changes: Partial<Category>) => saveCategory({ ...c, ...changes });
   return (
     <li className="space-y-2 py-3">
@@ -68,7 +69,7 @@ function CategoryRow({ c, first, last }: { c: Category; first: boolean; last: bo
             className="input tnum pl-10"
             inputMode="numeric"
             value={budget}
-            aria-label="Monthly budget"
+            aria-label={c.fund ? 'Monthly set-aside' : 'Monthly budget'}
             onChange={(e) => setBudget(e.target.value.replace(/[^\d]/g, ''))}
             onBlur={() => Number(budget) !== c.budget && commit({ budget: Number(budget || 0) })}
           />
@@ -82,6 +83,31 @@ function CategoryRow({ c, first, last }: { c: Category; first: boolean; last: bo
           <IconTrash width={18} height={18} />
         </button>
       </div>
+      <Toggle
+        checked={!!c.fund}
+        onChange={(on) => {
+          if (on) {
+            const first = expenses.filter((e) => e.categoryId === c.id).map((e) => e.date.slice(0, 7)).sort()[0];
+            commit({ fund: { startMonth: first && first < currentMonth() ? first : currentMonth(), opening: 0 } });
+          } else if (confirm(`Stop treating "${c.name}" as a fund? Its balance won't be shown any more.`)) commit({ fund: undefined });
+        }}
+        label="Fund"
+        hint={c.fund ? 'The budget above is set aside every month; spending is taken from the fund' : undefined}
+      />
+      {c.fund && (
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block">
+            <span className="label">Fund starts from</span>
+            <input
+              className="input"
+              type="month"
+              value={c.fund.startMonth}
+              onChange={(e) => e.target.value && commit({ fund: { ...c.fund!, startMonth: e.target.value } })}
+            />
+          </label>
+          <NumField label="Opening balance" suffix="Rs" value={c.fund.opening} onSave={(n) => commit({ fund: { ...c.fund!, opening: n } })} />
+        </div>
+      )}
     </li>
   );
 }
@@ -127,26 +153,6 @@ export default function Settings() {
           Incomes: {rs(settings.incomeUsd.p1 * settings.exchangeRate)} + {rs(settings.incomeUsd.p2 * settings.exchangeRate)} a month. Split{' '}
           {settings.splitP1}:{100 - settings.splitP1}.
         </p>
-      </section>
-
-      <section className="card space-y-3">
-        <h2 className="font-semibold">Car fund</h2>
-        <div className="grid grid-cols-2 gap-3">
-          <NumField label="Monthly set-aside" suffix="Rs" value={settings.carFund.monthly} onSave={(n) => save({ carFund: { ...settings.carFund, monthly: n } })} />
-          <NumField label="Opening balance" suffix="Rs" value={settings.carFund.opening} onSave={(n) => save({ carFund: { ...settings.carFund, opening: n } })} />
-          <label className="block">
-            <span className="label">Starts from</span>
-            <input className="input" type="month" value={settings.carFund.startMonth} onChange={(e) => e.target.value && save({ carFund: { ...settings.carFund, startMonth: e.target.value } })} />
-          </label>
-          <label className="block">
-            <span className="label">Draws from category</span>
-            <select className="input" value={settings.carFund.categoryId} onChange={(e) => save({ carFund: { ...settings.carFund, categoryId: e.target.value } })}>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
-          </label>
-        </div>
       </section>
 
       <section className="card">
