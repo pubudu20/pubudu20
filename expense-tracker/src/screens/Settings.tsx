@@ -5,6 +5,10 @@ import type { Category, Settings as S } from '../data/types';
 import { currentMonth, rs } from '../lib/format';
 import { sum } from '../lib/calc';
 import { Page, Toggle } from '../components/ui';
+import { SyncSettings, syncConfigured } from '../components/Sync';
+import { syncStore } from '../data/cloud';
+
+const syncSignedIn = () => !["off", "signed-out"].includes(syncStore.get().state);
 import { IconDown, IconTrash, IconUp } from '../components/Icons';
 
 type Theme = 'system' | 'light' | 'dark';
@@ -126,12 +130,14 @@ export default function Settings() {
 
   return (
     <Page title="Settings">
+      <SyncSettings />
+
       <section className="card space-y-3">
         <h2 className="font-semibold">People & money</h2>
         <div className="grid grid-cols-2 gap-3">
           {(['p1', 'p2'] as const).map((p) => (
             <label key={p} className="block">
-              <span className="label">{p === 'p1' ? 'You (default payer)' : 'Partner'}</span>
+              <span className="label">{p === 'p1' ? 'Person 1' : 'Person 2'}</span>
               <input
                 className="input"
                 defaultValue={settings.payerNames[p]}
@@ -205,10 +211,10 @@ export default function Settings() {
 
       <section className="card space-y-2">
         <h2 className="font-semibold">Data</h2>
-        <p className="text-sm muted">Everything is stored on this phone only (works offline). Export a CSV now and then as a backup.</p>
+        <p className="text-sm muted">Everything is stored on this phone and works offline; with sync on, it's also kept in your household's Supabase account. Export a CSV now and then as a backup.</p>
         <button
           className="btn-danger w-full"
-          onClick={() => confirm('Erase ALL expenses, settings and categories on this phone? This cannot be undone.') && confirm('Really erase everything?') && eraseEverything()}
+          onClick={() => confirm(syncConfigured && syncSignedIn() ? 'Erase everything on THIS phone? It will download the household data again while you are signed in to sync. To start completely fresh, sign out first.' : 'Erase ALL expenses, settings and categories on this phone? This cannot be undone.') && confirm('Really erase everything?') && eraseEverything()}
         >
           Erase everything
         </button>

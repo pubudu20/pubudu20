@@ -6,6 +6,7 @@ import { fmtDate, monthLabel, rs, todayIso } from '../lib/format';
 import { generateInsights } from '../lib/insights';
 import { Empty, MonthPicker, Page, ProgressBar, Stat, levelText } from '../components/ui';
 import { NORMAL_COLOR, ONEOFF_COLOR } from '../components/BarChart';
+import { SyncBadge } from '../components/Sync';
 
 type PayerFilter = 'all' | PayerId;
 // Remembered while the app is open, so it survives opening an entry and coming back.
@@ -53,7 +54,7 @@ export default function MonthView() {
   const overall = summary.budgetTotal ? summary.spentTotal / summary.budgetTotal : 0;
 
   return (
-    <Page title="This month">
+    <Page title="This month" right={<SyncBadge />}>
       <MonthPicker />
 
       <div className="card">
