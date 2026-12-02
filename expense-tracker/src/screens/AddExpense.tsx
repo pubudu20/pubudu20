@@ -6,10 +6,11 @@ import { fmtDate, rs, toIso, todayIso } from '../lib/format';
 import { buildItemMemory, matchItems, suggestCategory } from '../lib/suggest';
 import { IconBackspace, IconTrash } from '../components/Icons';
 import { Toggle } from '../components/ui';
+import { getMyPayer } from '../lib/device';
 
 // Date/payer stay sticky between entries, so copying a week of notebook entries is quick.
 let stickyDate: string | null = null;
-let stickyPayer: PayerId = 'p1';
+let stickyPayer: PayerId | null = null; // null → this phone's owner (Settings → This phone belongs to)
 
 export default function AddExpense({ editId }: { editId?: string }) {
   const { categories, expenses, settings, toast, navigate, payer, catName, setMonth } = useApp();
@@ -21,7 +22,7 @@ export default function AddExpense({ editId }: { editId?: string }) {
   const [item, setItem] = useState(editing?.item ?? '');
   const [note, setNote] = useState(editing?.note ?? '');
   const [date, setDate] = useState(editing?.date ?? stickyDate ?? todayIso());
-  const [paidBy, setPaidBy] = useState<PayerId>(editing?.paidBy ?? stickyPayer);
+  const [paidBy, setPaidBy] = useState<PayerId>(editing?.paidBy ?? stickyPayer ?? getMyPayer());
   const [oneOff, setOneOff] = useState(!!editing?.oneOff);
   const [wedding, setWedding] = useState(!!editing?.fromWeddingFund);
   const [more, setMore] = useState(!!(editing?.note || editing?.oneOff || editing?.fromWeddingFund));
@@ -134,7 +135,7 @@ export default function AddExpense({ editId }: { editId?: string }) {
         <div className={`tnum text-4xl font-bold tracking-tight ${amt ? '' : 'text-slate-300 dark:text-slate-700'}`} aria-live="polite">
           {rs(amt)}
         </div>
-        <span className="text-sm muted">{paidBy === 'p1' ? '' : `paid by ${payer(paidBy)}`}</span>
+        <span className="text-sm muted">{paidBy === getMyPayer() ? '' : `paid by ${payer(paidBy)}`}</span>
       </div>
 
       {/* Keypad */}

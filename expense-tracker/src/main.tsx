@@ -4,6 +4,7 @@ import { registerSW } from 'virtual:pwa-register';
 import './index.css';
 import App from './App';
 import { initDb } from './data/repo';
+import { startSync } from './data/cloud';
 
 registerSW({ immediate: true });
 
@@ -16,4 +17,5 @@ initDb().finally(() => {
       <App />
     </StrictMode>,
   );
+  void startSync();
 });

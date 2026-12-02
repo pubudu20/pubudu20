@@ -7,8 +7,15 @@ import type { Category, Expense, FundEntry, Settings, Settlement } from './types
  * and pulls remote changes back in. That way the app stays instant and fully
  * offline, and adding sync doesn't touch any screen.
  */
-/** Set while the sync engine writes server rows, so they aren't re-marked dirty. */
-export const syncFlags = { applyingRemote: false };
+/**
+ * `applyingRemote` is set while the sync engine writes server rows, so they aren't re-marked dirty.
+ * `onLocalChange` is called after the user changes something, so the sync engine can upload it soon.
+ */
+export const syncFlags: { applyingRemote: boolean; onLocalChange: (() => void) | null } = { applyingRemote: false, onLocalChange: null };
+
+export function notifyLocalChange(): void {
+  if (syncFlags.onLocalChange) setTimeout(syncFlags.onLocalChange, 0);
+}
 
 export class ExpenseDB extends Dexie {
   expenses!: EntityTable<Expense, 'id'>;
@@ -36,10 +43,12 @@ export class ExpenseDB extends Dexie {
         obj.updatedAt = Date.now();
         obj.dirty = 1;
         obj.deleted ??= 0;
+        notifyLocalChange();
       });
       (table as Dexie.Table).hook('updating', (mods) => {
         // Sync bookkeeping (pulls, or clearing the dirty flag after a push) is left untouched.
         if (syncFlags.applyingRemote || (mods as { dirty?: number }).dirty === 0) return undefined;
+        notifyLocalChange();
         return { updatedAt: Date.now(), dirty: 1 };
       });
     }

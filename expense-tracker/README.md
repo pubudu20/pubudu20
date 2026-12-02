@@ -32,14 +32,18 @@ Settings    payer names, incomes (USD), exchange rate, split %, car fund {catego
             start month, opening}, wedding fund {opening}
 ```
 
-Every synced row also has `updatedAt`, `deleted` (soft delete) and `dirty`. Ids are UUIDs created on the phone. This is what makes Supabase sync a drop-in later (see [SUPABASE.md](SUPABASE.md)).
+Every synced row also has `updatedAt`, `deleted` (soft delete) and `dirty`. Ids are UUIDs created on the phone.
+
+## Using it on two phones
+
+To let Pubudu and Hiruni both enter expenses and see each other's, set up the free Supabase sync. The steps are in [SUPABASE.md](SUPABASE.md).
 
 Code map:
 
 - `src/lib/calc.ts`: all the money logic as pure functions (split, settle-up, budgets, car fund, wedding ledger, trends). Tested in `calc.test.ts`.
 - `src/lib/insights.ts`: plain-English insights.
 - `src/lib/csv.ts`, `src/lib/suggest.ts`: CSV import/export and category suggestions.
-- `src/data/`: Dexie database, write API (`repo.ts`), live read hook, history import, and the sync skeleton.
+- `src/data/`: Dexie database, write API (`repo.ts`), live read hook, history import, and two-phone sync (`sync.ts`, `cloud.ts`, SQL in `supabase/setup.sql`).
 - `src/screens/`: one file per screen.
 
 ## Run locally
@@ -75,7 +79,7 @@ Netlify and Cloudflare Pages work the same way: base directory `expense-tracker`
 
 After the first load it works fully offline. Updates install themselves the next time you open it online.
 
-> Data lives on each phone (IndexedDB) until sync is added. Until then, keep a backup with **More → Import/Export → Export everything**. To combine both phones, export from one and import on the other; duplicates are skipped.
+> Without sync, data lives only on each phone (IndexedDB). Keep a backup with **More → Import/Export → Export everything**, or set up sync (see [SUPABASE.md](SUPABASE.md)).
 
 ## CSV format
 

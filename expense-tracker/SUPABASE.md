@@ -1,50 +1,50 @@
-# Adding Supabase sync (later)
+# Sync between two phones (Supabase)
 
-The app is **local-first**: each phone keeps its own IndexedDB copy, and the screens only ever read from it. Sync is a background loop, already sketched in `src/data/sync.ts`:
+Without these steps the app works on one phone. With them, Pubudu and Hiruni both enter expenses on their own phones and see each other's entries within seconds. It still works offline and catches up when back online.
 
-1. **Push**: send every row with `dirty = 1` to Supabase (upsert), then clear `dirty`.
-2. **Pull**: fetch rows with `updated_at > last pull` and write them locally. The newest `updatedAt` wins.
-3. Deletes are soft (`deleted = 1`), so they reach the other phone.
+It uses a free [Supabase](https://supabase.com) project and **one shared household login** that both phones sign in with.
 
-## Tables
+## One-time setup (about 10 minutes, on a computer is easiest)
 
-```sql
-create table households (id uuid primary key default gen_random_uuid(), name text);
-create table household_members (
-  household_id uuid references households on delete cascade,
-  user_id uuid references auth.users on delete cascade,
-  payer text check (payer in ('p1','p2')),
-  primary key (household_id, user_id)
-);
+1. **Create the project**
+   - Sign up at https://supabase.com (free plan) → **New project**.
+   - Name: `household-expenses`. Set a database password (save it somewhere; the app doesn't need it). Region: **Mumbai** (closest to Sri Lanka).
+   - Wait about 2 minutes for it to finish setting up.
 
--- One table per synced Dexie table; columns mirror src/data/types.ts.
-create table expenses (
-  id uuid primary key,
-  household_id uuid not null references households,
-  date date not null, item text not null, category_id text not null,
-  amount integer not null, paid_by text not null,
-  note text, one_off boolean, from_wedding_fund boolean,
-  created_at bigint, updated_at bigint not null, deleted smallint not null default 0
-);
-create table categories  (id text primary key, household_id uuid not null references households, name text, kind text, budget integer, "order" integer, updated_at bigint not null, deleted smallint not null default 0);
-create table settlements (id uuid primary key, household_id uuid not null references households, date date, month text, "from" text, "to" text, amount integer, note text, updated_at bigint not null, deleted smallint not null default 0);
-create table fund_entries(id uuid primary key, household_id uuid not null references households, fund text, date date, amount integer, note text, updated_at bigint not null, deleted smallint not null default 0);
-create index on expenses (household_id, updated_at);
+2. **Create the table:** in the project, open **SQL Editor → New query**. Paste the whole of [`supabase/setup.sql`](supabase/setup.sql) and click **Run**. It should say "Success. No rows returned".
 
--- Row-level security: members see only their household.
-alter table expenses enable row level security;
-create policy "household members" on expenses using (
-  household_id in (select household_id from household_members where user_id = auth.uid())
-);
--- (repeat enable + policy for categories, settlements, fund_entries)
-```
+3. **Create the household login:** go to **Authentication → Users → Add user → Create new user**.
+   - Email: any email you both can use (e.g. yours).
+   - Password: something you'll both type on your phones.
+   - Tick **Auto Confirm User** → **Create user**.
 
-> Built-in category ids (`rent`, `groceries`, …) are the same on both phones, so they merge cleanly. If you sync categories, use `(household_id, id)` as the key.
+4. **Copy the two connection values:** go to **Project Settings → API** (or **Connect**). Copy:
+   - **Project URL**, e.g. `https://abcd1234.supabase.co`
+   - **anon public** key (also called the publishable key). It is meant to be public: the database only lets the signed-in household read or write its data.
 
-## Steps
+5. **Give them to the app on Vercel:** Vercel → your project → **Settings → Environment Variables**. Add:
+   - `VITE_SUPABASE_URL` = the Project URL
+   - `VITE_SUPABASE_ANON_KEY` = the anon key
 
-1. `npm i @supabase/supabase-js`
-2. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (locally in `.env.local`; on Vercel under Settings → Environment Variables).
-3. Add a sign-in screen (email magic link) and map the signed-in user to `p1`/`p2` via `household_members`.
-4. Implement `RemoteAdapter` (camelCase ↔ snake_case, add `household_id`), then call `syncOnce()` on startup, on `online`/`visibilitychange`, and every ~60 s.
-5. Sync `settings` too (one row per household) if you want the rate, split and budgets shared.
+   Then **Deployments** → the latest one → **⋯ → Redeploy**.
+
+## On each phone
+
+1. Open the app and close/reopen it once so it loads the new version.
+2. **More → Settings → Sync between phones**:
+   - **This phone belongs to:** Pubudu on yours, Hiruni on hers. This sets the default "Paid by" for new entries.
+   - Sign in with the household email and password.
+3. **Do Pubudu's phone first** (it has the notebook history), then Hiruni's. Her phone downloads everything.
+
+> Hiruni's phone should start empty. Don't import the notebook CSV there too, or entries will be doubled. If it already has data, use **Settings → Erase everything** on her phone before signing in.
+
+From then on:
+- Entries, edits, deletes, categories, budgets, funds and settings all sync. If both phones change the same thing, the later change wins.
+- The badge at the top of the Month screen shows "Synced just now", "Offline – will sync later", and so on. Tap it for the sync settings.
+- Once Hiruni logs her own spending, you no longer need the "Hiruni's spending" monthly-total box on the Settle screen, unless she prefers to send totals.
+
+## How it works
+
+- `supabase/setup.sql` creates one table, `records`, holding every synced row as JSON. Row-level security means each login only ever sees its own rows. A trigger keeps the newest edit and gives every change an increasing `seq` number.
+- The app (`src/data/sync.ts`, `src/data/cloud.ts`) uploads rows changed on the phone, then downloads anything with a newer `seq`. This happens after every save, when the other phone saves (Supabase Realtime), when the app is opened, and every minute.
+- The free Supabase plan pauses a project after a week with no activity. Opening the app regularly keeps it awake, and a paused project can be resumed from the Supabase dashboard.

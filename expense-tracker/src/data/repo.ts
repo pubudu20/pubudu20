@@ -1,4 +1,4 @@
-import { db } from './db';
+import { db, notifyLocalChange } from './db';
 import { DEFAULT_CATEGORIES, DEFAULT_FUNDS, RENAMED_FROM, defaultSettings } from './defaults';
 import { isFund } from '../lib/calc';
 import type { Category, Expense, FundEntry, Settings, Settlement } from './types';
@@ -208,6 +208,7 @@ export async function deleteFundEntry(id: string): Promise<void> {
 export async function saveSettings(changes: Partial<Settings>): Promise<void> {
   const s = (await db.settings.get('app'))!;
   await db.settings.put({ ...s, ...changes, id: 'app', updatedAt: Date.now(), dirty: 1 });
+  notifyLocalChange();
 }
 
 export async function saveCategory(c: Category): Promise<void> {
