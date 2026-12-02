@@ -1,15 +1,31 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '../context';
+import type { PayerId } from '../data/types';
 import { budgetStatus, fundBalance, inMonth, isFund, monthSummary, settleUp } from '../lib/calc';
 import { fmtDate, monthLabel, rs, todayIso } from '../lib/format';
 import { generateInsights } from '../lib/insights';
 import { Empty, MonthPicker, Page, ProgressBar, Stat, levelText } from '../components/ui';
 import { NORMAL_COLOR, ONEOFF_COLOR } from '../components/BarChart';
 
+type PayerFilter = 'all' | PayerId;
+// Remembered while the app is open, so it survives opening an entry and coming back.
+let lastFilter: PayerFilter = 'all';
+
 export default function MonthView() {
   const app = useApp();
   const { categories, expenses, settlements, settings, month, payer, catName, navigate } = app;
   const [showAll, setShowAll] = useState(false);
+  const [filter, setFilterState] = useState<PayerFilter>(lastFilter);
+  const setFilter = (f: PayerFilter) => {
+    lastFilter = f;
+    setFilterState(f);
+    setShowAll(false);
+  };
+  /** From the "Who paid" card: show that person's entries and jump to the list. */
+  const showPayer = (p: PayerId) => {
+    setFilter(p);
+    requestAnimationFrame(() => document.getElementById('entries')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
 
   const status = useMemo(() => budgetStatus(categories, expenses, month), [categories, expenses, month]);
   const summary = useMemo(() => monthSummary(categories, expenses, month, settings), [categories, expenses, month, settings]);
@@ -30,7 +46,9 @@ export default function MonthView() {
     [categories, expenses, settings, month],
   );
 
-  const shown = showAll ? entries : entries.slice(0, 15);
+  const filtered = filter === 'all' ? entries : entries.filter((e) => e.paidBy === filter);
+  const shown = showAll ? filtered : filtered.slice(0, 15);
+  const count = (f: PayerFilter) => (f === 'all' ? entries.length : entries.filter((e) => e.paidBy === f).length);
   const sections = [{ title: `Categories · split ${settings.splitP1}/${100 - settings.splitP1}`, rows: status }];
   const overall = summary.budgetTotal ? summary.spentTotal / summary.budgetTotal : 0;
 
@@ -52,7 +70,7 @@ export default function MonthView() {
         {summary.weddingFundSpent > 0 && <div className="mt-2 text-xs muted">+ {rs(summary.weddingFundSpent)} paid from the wedding fund (not counted)</div>}
       </div>
 
-      <WhoPaid paid={paid} />
+      <WhoPaid paid={paid} onPayer={showPayer} />
 
       <div className="grid grid-cols-2 gap-3">
         <Stat
@@ -100,7 +118,7 @@ export default function MonthView() {
                 <div className={`mt-1 text-xs ${levelText[covered ? 'warn' : s.level]}`}>
                   {s.level === 'none' ? 'No budget set' : s.level === 'over' ? `${rs(s.spent - s.budget)} over${covered ? ', covered by its fund' : ''}` : `${rs(s.remaining)} left`}
                   {bal !== undefined && (
-                    <button className="ml-2 font-medium text-teal-700 dark:text-teal-400" onClick={() => navigate(`funds/${s.category.id}`)}>
+                    <button className={`ml-2 font-medium ${bal < 0 ? 'text-red-600 dark:text-red-400' : 'text-teal-700 dark:text-teal-400'}`} onClick={() => navigate(`funds/${s.category.id}`)}>
                       · fund {rs(bal)}
                     </button>
                   )}
@@ -111,10 +129,27 @@ export default function MonthView() {
         </section>
       ))}
 
-      <section>
+      <section id="entries" className="scroll-mt-4">
         <h2 className="mb-2 font-semibold">Entries · {monthLabel(month)}</h2>
+        {entries.length > 0 && (
+          <div className="mb-2 flex gap-2" role="radiogroup" aria-label="Paid by">
+            {(['all', 'p1', 'p2'] as const).map((f) => (
+              <button key={f} role="radio" aria-checked={filter === f} className={filter === f ? 'chip-on' : 'chip-off'} onClick={() => setFilter(f)}>
+                {f === 'all' ? 'All' : payer(f)}
+                <span className={`ml-1.5 tnum text-xs ${filter === f ? 'opacity-80' : 'muted'}`}>{count(f)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {entries.length > 0 && filter !== 'all' && (
+          <p className="mb-2 text-sm muted">
+            Paid by {payer(filter)}: <strong className="tnum text-slate-900 dark:text-slate-100">{rs(filtered.reduce((a, e) => a + e.amount, 0))}</strong>
+          </p>
+        )}
         {entries.length === 0 ? (
           <Empty>Nothing logged yet. Tap + to add.</Empty>
+        ) : filtered.length === 0 ? (
+          <Empty>Nothing paid by {payer(filter as PayerId)} this month.</Empty>
         ) : (
           <ul className="card divide-y divide-slate-100 p-0! dark:divide-slate-800">
             {shown.map((e) => (
@@ -136,9 +171,9 @@ export default function MonthView() {
             ))}
           </ul>
         )}
-        {entries.length > 15 && !showAll && (
+        {filtered.length > 15 && !showAll && (
           <button className="btn-ghost mt-2 w-full" onClick={() => setShowAll(true)}>
-            Show all {entries.length}
+            Show all {filtered.length}
           </button>
         )}
       </section>
@@ -147,7 +182,7 @@ export default function MonthView() {
 }
 
 /** Actually paid by each person this month, against their fair share, and who owes whom. */
-function WhoPaid({ paid }: { paid: ReturnType<typeof settleUp> }) {
+function WhoPaid({ paid, onPayer }: { paid: ReturnType<typeof settleUp>; onPayer: (p: PayerId) => void }) {
   const { payer, settings, navigate } = useApp();
   const total = paid.paid.p1 + paid.paid.p2;
   const p1Frac = total ? paid.paid.p1 / total : 0;
@@ -163,7 +198,7 @@ function WhoPaid({ paid }: { paid: ReturnType<typeof settleUp> }) {
       <h2 className="mb-2 font-semibold">Who paid</h2>
       <div className="grid grid-cols-2 gap-3">
         {people.map(({ p, color, pct }) => (
-          <div key={p}>
+          <button key={p} className="-m-1 rounded-xl p-1 text-left active:bg-slate-100 dark:active:bg-slate-800" onClick={() => onPayer(p)}>
             <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide muted">
               <span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />
               {payer(p)} paid
@@ -172,7 +207,8 @@ function WhoPaid({ paid }: { paid: ReturnType<typeof settleUp> }) {
             <div className="tnum text-xs muted">
               share ({pct}%) {rs(paid.share[p])}
             </div>
-          </div>
+            <div className="mt-0.5 text-xs font-medium text-teal-700 dark:text-teal-400">See entries →</div>
+          </button>
         ))}
       </div>
       {total > 0 && (
