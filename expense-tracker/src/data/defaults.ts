@@ -39,6 +39,9 @@ export const DEFAULT_CATEGORIES: Category[] = [
   cat('misc', 'Miscellaneous', 'shared', 5000, 20),
 ];
 
+/** Categories set up as sinking funds (v4). Their budget is the monthly set-aside. */
+export const DEFAULT_FUNDS = ['car', 'house', 'transport', 'clothes', 'medical'];
+
 /** v2 names of categories that were renamed to match the notebook (v3). */
 export const RENAMED_FROM: Record<string, string[]> = {
   food: ['Food & takeaway'],
@@ -50,14 +53,13 @@ export const RENAMED_FROM: Record<string, string[]> = {
   clothes: ['Clothes & personal'],
 };
 
-export function defaultSettings(currentMonth: string): Settings {
+export function defaultSettings(): Settings {
   return {
     id: 'app',
     payerNames: { p1: 'Pubudu', p2: 'Hiruni' },
     incomeUsd: { p1: 2500, p2: 1200 },
     exchangeRate: 335,
     splitP1: 70,
-    carFund: { categoryId: 'car', monthly: 25000, startMonth: currentMonth, opening: 0 },
     weddingFund: { opening: 0 },
     updatedAt: 0,
     dirty: 1,

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CATEGORIES, defaultSettings } from '../data/defaults';
-import type { Expense, PayerId, Settlement } from '../data/types';
+import type { Category, Expense, PayerId, Settlement } from '../data/types';
 import {
   budgetLevel,
   budgetStatus,
-  carFundBalance,
-  carFundLedger,
+  fundBalance,
+  fundLedger,
   monthSummary,
   risingCategories,
   settleUp,
@@ -26,13 +26,17 @@ const ex = (date: string, categoryId: string, amount: number, paidBy: PayerId = 
   dirty: 0,
   ...extra,
 });
-const cats = DEFAULT_CATEGORIES;
+/** Built-in categories with the given ones set up as funds starting Sep 2026. */
+const withFunds = (list: Category[], ids: string[] = ['car'], startMonth = '2026-09') =>
+  list.map((c) => (ids.includes(c.id) ? { ...c, fund: { startMonth, opening: 0 } } : c));
+const cats = withFunds(DEFAULT_CATEGORIES);
 /** The original two-kind setup (fuel, car, clothes personal) — calc still supports it. */
 const mixedCats = [
-  ...DEFAULT_CATEGORIES.map((c) => (['fuel', 'car', 'rides', 'medical', 'misc'].includes(c.id) ? { ...c, kind: 'personal' as const } : c)),
+  ...cats.map((c) => (['fuel', 'car', 'rides', 'medical', 'misc'].includes(c.id) ? { ...c, kind: 'personal' as const } : c)),
   { ...DEFAULT_CATEGORIES[0], id: 'clothes', name: 'Clothes & personal', kind: 'personal' as const, budget: 8000 },
 ];
-const settings = { ...defaultSettings('2026-09'), carFund: { categoryId: 'car', monthly: 25000, startMonth: '2026-09', opening: 0 } };
+const settings = defaultSettings();
+const car = cats.find((c) => c.id === 'car')!;
 
 describe('budgetLevel', () => {
   it('is ok below 80%', () => expect(budgetLevel(7999, 10000)).toBe('ok'));
@@ -113,6 +117,15 @@ describe('settleUp (70/30)', () => {
 });
 
 describe('monthSummary', () => {
+  it('smooths every fund category: house + car actuals replaced by their set-asides', () => {
+    const two = withFunds(DEFAULT_CATEGORIES, ['car', 'house']);
+    const list = [ex('2026-11-01', 'rent', 70000), ex('2026-11-02', 'house', 40000), ex('2026-11-29', 'car', 87300)];
+    const s = monthSummary(two, list, '2026-11', settings);
+    expect(s.sharedSpent).toBe(197300);
+    // smoothed = 70,000 + 10,000 (house) + 25,000 (car) = 105,000 → 73,500 / 31,500
+    expect(s.plannedSavings).toEqual({ p1: 837500 - 73500, p2: 402000 - 31500 });
+  });
+
   it('all-shared: splits everything 70/30 and smooths car repairs into the 25k set-aside', () => {
     const list = [
       ex('2026-11-01', 'rent', 70000, 'p1'),
@@ -145,29 +158,39 @@ describe('monthSummary', () => {
   });
 });
 
-describe('car fund', () => {
-  it('accrues 25k a month and is drawn down by repairs', () => {
-    const list = [ex('2026-10-10', 'car', 14500), ex('2026-11-11', 'car', 68000, 'p1', { oneOff: true })];
-    const rows = carFundLedger(settings, list, '2026-12');
+describe('funds (sinking funds)', () => {
+  it('car fund accrues its 25k budget each month and is drawn down by repairs', () => {
+    const list = [ex('2026-10-10', 'car', 14500), ex('2026-11-11', 'car', 68000, 'p1', { oneOff: true }), ex('2026-11-12', 'house', 9999)];
+    const rows = fundLedger(car, list, '2026-12');
     expect(rows.map((r) => r.month)).toEqual(['2026-09', '2026-10', '2026-11', '2026-12']);
     expect(rows.map((r) => r.balance)).toEqual([25000, 35500, -7500, 17500]);
-    expect(carFundBalance(settings, list, '2026-12')).toBe(17500);
+    expect(fundBalance(car, list, '2026-12')).toBe(17500);
   });
 
   it('includes the opening balance and ignores repairs before the start month', () => {
-    const s = { ...settings, carFund: { ...settings.carFund, opening: 100000, startMonth: '2026-11' } };
+    const c = { ...car, fund: { opening: 100000, startMonth: '2026-11' } };
     const list = [ex('2026-10-01', 'car', 50000), ex('2026-11-05', 'car', 30000)];
-    expect(carFundBalance(s, list, '2026-11')).toBe(100000 + 25000 - 30000);
+    expect(fundBalance(c, list, '2026-11')).toBe(100000 + 25000 - 30000);
   });
 
   it('returns the opening balance before the fund starts', () => {
-    const s = { ...settings, carFund: { ...settings.carFund, opening: 5000, startMonth: '2027-01' } };
-    expect(carFundBalance(s, [], '2026-12')).toBe(5000);
+    const c = { ...car, fund: { opening: 5000, startMonth: '2027-01' } };
+    expect(fundBalance(c, [], '2026-12')).toBe(5000);
   });
 
   it('does not draw down for repairs paid from the wedding fund', () => {
     const list = [ex('2026-09-10', 'car', 10000, 'p1', { fromWeddingFund: true })];
-    expect(carFundBalance(settings, list, '2026-09')).toBe(25000);
+    expect(fundBalance(car, list, '2026-09')).toBe(25000);
+  });
+
+  it('works for any category, using its budget as the monthly set-aside', () => {
+    const house = withFunds(DEFAULT_CATEGORIES, ['house'], '2026-10').find((c) => c.id === 'house')!; // 10,000/month
+    const list = [ex('2026-10-04', 'house', 25450), ex('2026-10-31', 'house', 15550), ex('2026-11-19', 'house', 280)];
+    expect(fundLedger(house, list, '2026-12').map((r) => r.balance)).toEqual([-31000, -21280, -11280]);
+  });
+
+  it('a category that is not a fund has no ledger', () => {
+    expect(fundLedger(DEFAULT_CATEGORIES.find((c) => c.id === 'fuel')!, [], '2026-12')).toEqual([]);
   });
 });
 

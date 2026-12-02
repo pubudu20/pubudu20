@@ -1,5 +1,6 @@
 import { db } from './db';
-import { DEFAULT_CATEGORIES, RENAMED_FROM, defaultSettings } from './defaults';
+import { DEFAULT_CATEGORIES, DEFAULT_FUNDS, RENAMED_FROM, defaultSettings } from './defaults';
+import { isFund } from '../lib/calc';
 import type { Category, Expense, FundEntry, Settings, Settlement } from './types';
 import { currentMonth, uid } from '../lib/format';
 import { dedupeKey, importCsv, type ImportRow } from '../lib/csv';
@@ -30,12 +31,39 @@ function skipSeed(): boolean {
 
 export async function initDb(): Promise<void> {
   await db.transaction('rw', [db.settings, db.categories, db.expenses, db.settlements, db.fundEntries, db.meta], async () => {
-    if (!(await db.settings.get('app'))) await db.settings.put(defaultSettings(currentMonth()));
+    if (!(await db.settings.get('app'))) await db.settings.put(defaultSettings());
     if ((await db.categories.count()) === 0) await db.categories.bulkAdd(DEFAULT_CATEGORIES.map((c) => ({ ...c })));
 
     if (!(await db.meta.get('v2'))?.value) await migrateV2();
     if (!(await db.meta.get('v3'))?.value) await migrateV3();
+    if (!(await db.meta.get('v4'))?.value) await migrateV4();
   });
+}
+
+/**
+ * v4: the single car fund becomes a per-category "fund" setting, and House maintenance,
+ * Transport, Clothes and Medical become funds too. All start where the car fund started
+ * (when tracking began), so their history counts.
+ */
+async function migrateV4(): Promise<void> {
+  const s = (await db.settings.get('app'))!;
+  const legacy = s.carFund;
+  const firstLogged = (await db.expenses.filter((e) => !e.deleted).toArray()).map((e) => e.date.slice(0, 7)).sort()[0];
+  const start = legacy?.startMonth ?? firstLogged ?? currentMonth();
+  const ids = new Set([...DEFAULT_FUNDS, ...(legacy ? [legacy.categoryId] : [])]);
+  for (const id of ids) {
+    const c = await db.categories.get(id);
+    if (!c || c.deleted || c.fund) continue;
+    const fromLegacy = legacy?.categoryId === id;
+    await db.categories.update(id, {
+      fund: { startMonth: start, opening: fromLegacy ? legacy.opening : 0 },
+      // the old car fund had its own monthly amount; a fund's set-aside is now its budget
+      ...(fromLegacy ? { budget: legacy.monthly } : {}),
+    });
+  }
+  const { carFund: _old, ...rest } = s;
+  await db.settings.put({ ...rest, updatedAt: Date.now(), dirty: 1 });
+  await db.meta.put({ key: 'v4', value: true });
 }
 
 /** v3: categories renamed / split to match the notebook (PickMe, Highway tolls, Gifts to Hiruni …). */
@@ -61,7 +89,6 @@ async function migrateV3(): Promise<void> {
 async function migrateV2(): Promise<void> {
   {
     const settings = (await db.settings.get('app'))!;
-    const sampleCarStart = (await db.meta.get('sampleCarStart'))?.value;
 
     // 1. Remove v1 demo data, if this phone had it.
     if ((await db.meta.get('hasSample'))?.value) {
@@ -82,11 +109,6 @@ async function migrateV2(): Promise<void> {
       const now = Date.now();
       const fresh = rows.filter((r) => !existing.has(dedupeKey(r)));
       await db.expenses.bulkAdd(fresh.map((r, i) => ({ ...r, id: uid(), createdAt: now + i, updatedAt: 0, deleted: 0 as const, dirty: 1 as const })));
-
-      // The car fund starts accruing from the first month with car spending in the history.
-      const firstCar = rows.filter((r) => r.categoryId === settings.carFund.categoryId).map((r) => r.date.slice(0, 7)).sort()[0];
-      const untouched = settings.carFund.startMonth === sampleCarStart || settings.carFund.startMonth === currentMonth();
-      if (firstCar && untouched) settings.carFund = { ...settings.carFund, startMonth: firstCar };
     }
 
     await db.settings.put({ ...settings, updatedAt: Date.now(), dirty: 1 });
@@ -155,9 +177,11 @@ export async function importExpenses(rows: ImportRow[], opts: { replace?: boolea
     return { added: fresh.length, skipped: rows.length - fresh.length, replaced };
   });
 
-  const s = (await db.settings.get('app'))!;
-  const firstCar = rows.filter((r) => r.categoryId === s.carFund.categoryId).map((r) => r.date.slice(0, 7)).sort()[0];
-  if (firstCar && firstCar < s.carFund.startMonth) await saveSettings({ carFund: { ...s.carFund, startMonth: firstCar } });
+  // A fund starts no later than its earliest imported expense, so that spending draws on it.
+  for (const c of (await db.categories.toArray()).filter(isFund)) {
+    const first = rows.filter((r) => r.categoryId === c.id).map((r) => r.date.slice(0, 7)).sort()[0];
+    if (first && first < c.fund!.startMonth) await db.categories.update(c.id, { fund: { ...c.fund!, startMonth: first } });
+  }
   return result;
 }
 

@@ -125,8 +125,8 @@ export interface MonthSummary {
   myShare: Record<PayerId, number>;
   incomeLkr: Record<PayerId, number>;
   /**
-   * income − my share of spending, with the car category's actual repair bills
-   * replaced by the fixed monthly car-fund set-aside (the fund absorbs the lumps).
+   * income − my share of spending, with each fund category's actual bills
+   * replaced by its fixed monthly set-aside (the fund absorbs the lumps).
    */
   plannedSavings: Record<PayerId, number>;
   weddingFundSpent: number;
@@ -141,14 +141,15 @@ export function monthSummary(
   const cats = categoryMap(categories);
   const all = expenses.filter(inMonth(month));
   const monthly = all.filter(isBudgeted);
-  const carId = settings.carFund.categoryId;
 
   const sharedSpent = sum(monthly.filter((e) => cats.get(e.categoryId)?.kind === 'shared').map((e) => e.amount));
-  const personal = (p: PayerId, excludeCar = false) =>
+  const funds = categories.filter(isFund);
+  const fundIds = new Set(funds.map((c) => c.id));
+  const personal = (p: PayerId, excludeFunds = false) =>
     sum(
       monthly
         .filter((e) => e.paidBy === p && cats.get(e.categoryId)?.kind !== 'shared')
-        .filter((e) => !excludeCar || e.categoryId !== carId)
+        .filter((e) => !excludeFunds || !fundIds.has(e.categoryId))
         .map((e) => e.amount),
     );
 
@@ -162,14 +163,16 @@ export function monthSummary(
     p2: Math.round(settings.incomeUsd.p2 * settings.exchangeRate),
   };
 
-  // Savings use the fixed car-fund set-aside instead of the lumpy repair bills.
-  // A shared car category splits the set-aside like any shared cost; a personal one is p1's.
-  const carShared = cats.get(carId)?.kind === 'shared';
-  const carActual = sum(monthly.filter((e) => e.categoryId === carId).map((e) => e.amount));
-  const smoothedShared = carShared ? sharedSpent - carActual + settings.carFund.monthly : sharedSpent;
+  // Savings use each fund's steady monthly set-aside instead of its lumpy actual bills.
+  // Shared funds split the set-aside like any shared cost; personal ones are p1's.
+  const sharedFunds = funds.filter((c) => c.kind === 'shared');
+  const sharedFundIds = new Set(sharedFunds.map((c) => c.id));
+  const sharedFundActual = sum(monthly.filter((e) => sharedFundIds.has(e.categoryId)).map((e) => e.amount));
+  const smoothedShared = sharedSpent - sharedFundActual + sum(sharedFunds.map((c) => c.budget));
+  const personalSetAside = sum(funds.filter((c) => c.kind !== 'shared').map((c) => c.budget));
   const p1Smoothed = Math.round((smoothedShared * settings.splitP1) / 100);
   const plannedSavings = {
-    p1: incomeLkr.p1 - (p1Smoothed + personal('p1', true) + (carShared ? 0 : settings.carFund.monthly)),
+    p1: incomeLkr.p1 - (p1Smoothed + personal('p1', true) + personalSetAside),
     p2: incomeLkr.p2 - (smoothedShared - p1Smoothed + personal('p2', true)),
   };
 
@@ -186,10 +189,12 @@ export function monthSummary(
 }
 
 /* ------------------------------------------------------------------ */
-/* Car fund (sinking fund)                                             */
+/* Sinking funds (car, house, medical …)                               */
 /* ------------------------------------------------------------------ */
 
-export interface CarFundMonth {
+export const isFund = (c: Category) => !!c.fund && !c.deleted;
+
+export interface FundMonth {
   month: string;
   contribution: number;
   spent: number;
@@ -197,27 +202,29 @@ export interface CarFundMonth {
 }
 
 /**
- * Balance = opening + monthly × months elapsed (start..upTo inclusive) − car expenses since start.
- * Car repairs paid from the wedding fund don't draw on the car fund.
+ * Balance = opening + budget × months elapsed (start..upTo inclusive) − this category's spending since start.
+ * Purchases paid from the wedding fund don't draw on the fund.
  */
-export function carFundLedger(settings: Settings, expenses: Expense[], upTo: string): CarFundMonth[] {
-  const { categoryId, monthly, startMonth, opening } = settings.carFund;
+export function fundLedger(category: Category, expenses: Expense[], upTo: string): FundMonth[] {
+  if (!category.fund) return [];
+  const { startMonth, opening } = category.fund;
+  const monthly = category.budget;
   const n = monthsBetween(startMonth, upTo);
-  const carSpend = expenses.filter((e) => e.categoryId === categoryId && isBudgeted(e));
-  const rows: CarFundMonth[] = [];
+  const spend = expenses.filter((e) => e.categoryId === category.id && isBudgeted(e));
+  const rows: FundMonth[] = [];
   let balance = opening;
   for (let i = 0; i < n; i++) {
     const month = addMonths(startMonth, i);
-    const spent = sum(carSpend.filter(inMonth(month)).map((e) => e.amount));
+    const spent = sum(spend.filter(inMonth(month)).map((e) => e.amount));
     balance += monthly - spent;
     rows.push({ month, contribution: monthly, spent, balance });
   }
   return rows;
 }
 
-export function carFundBalance(settings: Settings, expenses: Expense[], upTo: string): number {
-  const rows = carFundLedger(settings, expenses, upTo);
-  return rows.length ? rows[rows.length - 1].balance : settings.carFund.opening;
+export function fundBalance(category: Category, expenses: Expense[], upTo: string): number {
+  const rows = fundLedger(category, expenses, upTo);
+  return rows.length ? rows[rows.length - 1].balance : (category.fund?.opening ?? 0);
 }
 
 /* ------------------------------------------------------------------ */

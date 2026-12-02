@@ -1,18 +1,19 @@
 import { useApp } from '../context';
-import { carFundBalance, weddingLedger } from '../lib/calc';
+import { fundBalance, isFund, weddingLedger } from '../lib/calc';
 import { currentMonth, rs } from '../lib/format';
 import { Page } from '../components/ui';
 import { IconBulb, IconCar, IconFile, IconGear, IconGift, IconNext } from '../components/Icons';
 
 export default function More() {
-  const { settings, expenses, fundEntries } = useApp();
-  const car = carFundBalance(settings, expenses, currentMonth());
+  const { settings, expenses, fundEntries, categories } = useApp();
+  const funds = categories.filter(isFund);
+  const fundTotal = funds.reduce((a, c) => a + fundBalance(c, expenses, currentMonth()), 0);
   const wl = weddingLedger(settings.weddingFund.opening, fundEntries, expenses);
   const wedding = wl.length ? wl[wl.length - 1].balance : settings.weddingFund.opening;
 
   const items = [
     { route: 'insights', label: 'Insights', sub: 'Plain-English notes on the month', Icon: IconBulb },
-    { route: 'car', label: 'Car fund', sub: `Balance ${rs(car)}`, Icon: IconCar },
+    { route: 'funds', label: 'Funds', sub: `${funds.length} funds · ${rs(fundTotal)}`, Icon: IconCar },
     { route: 'wedding', label: 'Wedding gift fund', sub: `Balance ${rs(wedding)}`, Icon: IconGift },
     { route: 'data', label: 'Import / export CSV', sub: 'Bring in your spreadsheet, back up', Icon: IconFile },
     { route: 'settings', label: 'Settings', sub: 'Rate, incomes, split, categories, theme', Icon: IconGear },

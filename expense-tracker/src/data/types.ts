@@ -24,9 +24,14 @@ export interface SyncFields {
 export interface Category extends SyncFields {
   name: string;
   kind: CategoryKind;
-  /** Monthly budget in LKR. */
+  /** Monthly budget in LKR. For a fund category this is also the monthly set-aside. */
   budget: number;
   order: number;
+  /**
+   * Sinking fund: the budget accrues into a balance every month from `startMonth`,
+   * and spending in this category draws it down (e.g. car repairs, house maintenance).
+   */
+  fund?: { startMonth: string; opening: number };
 }
 
 export interface Expense extends SyncFields {
@@ -74,7 +79,8 @@ export interface Settings {
   exchangeRate: number;
   /** Percentage of shared costs carried by p1 (p2 carries the rest). */
   splitP1: number;
-  carFund: {
+  /** v1–v3 only: the single car fund. Moved onto the category's `fund` in v4. */
+  carFund?: {
     categoryId: string;
     monthly: number;
     startMonth: string; // YYYY-MM, first month that accrues
